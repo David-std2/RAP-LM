@@ -35,11 +35,11 @@ intervenciones**.
 ## 2. Mapa de riesgo
 
 1. **Vista:** *Malla 1 km* muestra las celdas con las que trabaja la red; *Distritos*, los valores agregados de
-   los 43 distritos; *Calor*, una superficie continua. En la vista de calor basta pasar el cursor por cualquier
+   los 43 distritos; *Calor*, una superficie continua para riesgo estimado o Grad-CAM. En esa vista, pase el cursor por cualquier
    punto para leer los valores de la celda de 1 km que lo contiene, y un clic abre su panel.
 2. **Qué mostrar:** *Riesgo estimado* (índice de la red CNN-RNN), *Atropellos registrados* (densidad por km² en
-   las fuentes, con su propia escala) o *Grad-CAM* (qué zonas pesan en la estimación de la zona seleccionada;
-   disponible para los distritos y para las celdas de mayor riesgo de 2024).
+   las fuentes, por celda o distrito) o *Grad-CAM* (qué zonas pesan en la estimación de la zona seleccionada;
+   disponible para los distritos y para las celdas de mayor riesgo de 2024). Al elegir *Atropellos registrados* desde *Calor*, el mapa cambia a *Malla 1 km*.
 3. **Periodo:** elija el año en la lista o avance con las flechas, el tipo de día y la franja. Solo aparecen años
    con alguna fuente (2011 a 2017 y 2021 a 2024). Vías críticas usa el historial de su publicación y la comparación temporal tiene sus propios cortes.
 4. **Filtros:** active uno o más chips de nivel (alto, medio, bajo; cada uno indica cuántas zonas tiene) o escriba
