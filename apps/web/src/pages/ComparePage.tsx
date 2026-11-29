@@ -237,7 +237,8 @@ function ZoneDetails({ cmp, bands }: { cmp: Comparison; bands: ClassBand[] }) {
           {cmp.items.map(({ result }, i) => (
             <article key={i}>
               <h3><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {temporal ? periodLabel(result.period) : displayName(result)}</h3>
-              <p className="muted small">{fmtCount(result.observed.events)} registros {result.unit.unit_type === "cell" ? "asignados a la celda" : "del distrito"}</p>
+              <p className="muted small subtype-context">{result.observed.events === null ? "Sin datos de registro"
+                : `${fmtCount(result.observed.events)} ${result.observed.events === 1 ? "registro" : "registros"} ${result.unit.unit_type === "cell" ? "en la celda" : "del distrito"}`}</p>
               {result.breakdown && result.observed.events !== null
                 ? <SubtypeBars counts={result.breakdown.type} total={result.observed.events} legacy />
                 : <p className="muted small">Subtipos sin datos.</p>}
@@ -364,6 +365,10 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
       </div>
       <ComparisonMapKey bands={bands} synchronized />
       {comparison && <>
+        {unitId && <div className="comparison-cards comparison-series">
+          <AnnualSeries unitId={unitId} cut={q.periodA} highlights={sameSlot ? [q.periodA.year, q.periodB.year] : [q.periodA.year, null]} />
+          {!sameSlot && <AnnualSeries unitId={unitId} cut={q.periodB} highlights={[null, q.periodB.year]} />}
+        </div>}
         <div className="comparison-metrics">
         <ComparisonBars title="Índice estimado (0 a 100)" max={100}
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.risk_index }))}
@@ -372,10 +377,6 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.observed.events }))}
           max={Math.max(a.observed.events ?? 0, b.observed.events ?? 0)} format={fmtCount} />}
         </div>
-        {unitId && <div className="comparison-cards comparison-series">
-          <AnnualSeries unitId={unitId} cut={q.periodA} highlights={sameSlot ? [q.periodA.year, q.periodB.year] : [q.periodA.year, null]} />
-          {!sameSlot && <AnnualSeries unitId={unitId} cut={q.periodB} highlights={[null, q.periodB.year]} />}
-        </div>}
         <ZoneDetails cmp={comparison} bands={bands} />
       </>}
     </main>

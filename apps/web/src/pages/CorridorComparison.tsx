@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { CorridorCollection, CorridorProps, Meta, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
 import { COMPARISON_COLORS, ComparisonBars, LETTERS } from "../components/ComparisonBars";
-import { Disclosure, Notice, Segmented } from "../components/Controls";
+import { Disclosure, InfoTip, Notice, Segmented } from "../components/Controls";
 import { SubtypeBars } from "../components/RecordBreakdown";
 import { compatibleCorridorYears, corridorMeasure, type CorridorCut } from "../lib/corridorComparison";
 import { exportCsv } from "../lib/export";
@@ -14,6 +14,9 @@ import { useQuery } from "../state/QueryContext";
 import { CorridorMap } from "./CorridorsPage";
 
 const ALL = "all";
+const countLabel = (count: number | null) => count === null
+  ? "Sin dato"
+  : `${fmtCount(count)} ${count === 1 ? "atropello asignado" : "atropellos asignados"}`;
 const name = (c: CorridorProps) => `${c.street}, ${c.district_name}`;
 
 export function CorridorComparison({ districts, initial, meta, modes }: { districts: UnitCollection; initial: CorridorProps | null; meta: Meta; modes: ReactNode }) {
@@ -23,6 +26,8 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
   const [b, setB] = useState("");
   const [yearA, setYearA] = useState(q.years.at(-2) ?? q.active.year);
   const [yearB, setYearB] = useState(q.years.at(-1) ?? q.active.year);
+  const [separateYears, setSeparateYears] = useState(false);
+  const sharedYear = mode === "street" && !separateYears;
   const [slot, setSlot] = useState(ALL);
   const [mapDistrict, setMapDistrict] = useState(initial?.district_id ?? "");
   const [mapTarget, setMapTarget] = useState<"a" | "b">("a");
@@ -55,7 +60,7 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
   const years = Array.from({ length: (q.years.at(-1) ?? yearB) - (q.years[0] ?? yearA) + 1 }, (_, i) => (q.years[0] ?? yearA) + i);
   const samples = featureA && featureB && collectionA && (mode === "year" || collectionB?.run_id === collectionA.run_id)
     ? [featureA, featureB].map(({ properties }, i) => {
-      const year = i === 0 || mode === "street" ? yearA : yearB;
+      const year = i === 0 || sharedYear ? yearA : yearB;
       const period = q.periods.find((p) => p.year === year);
       const cut: CorridorCut = { year, dayType, band: band === undefined ? undefined : +band };
       const sources = period?.observing_sources.filter(Boolean) ?? [];
@@ -81,14 +86,14 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
         {modes}
         <Segmented label="Corte" value={mode} options={[
           { value: "year", label: "Una vía entre años" },
-          { value: "street", label: "Dos vías en un corte" },
+          { value: "street", label: "Dos vías" },
         ]} onChange={(value) => { setMode(value); setMapTarget(a ? "b" : "a"); }} />
         <label className="field-label" htmlFor="corridor-map-district">Distrito en el mapa</label>
         <select className="select" id="corridor-map-district" value={mapDistrict} onChange={(e) => setMapDistrict(e.target.value)}>
           <option value="">Toda Lima (hasta 300 vías)</option>
           {districts.features.map(({ properties }) => <option key={properties.unit_id} value={properties.unit_id}>{properties.display_name}</option>)}
         </select>
-        {mode === "street" && <Segmented label="Asignar la vía seleccionada a" value={mapTarget} options={[
+        {mode === "street" && <Segmented label="Vía que cambiará con el próximo clic" value={mapTarget} options={[
           { value: "a", label: "Vía A" }, { value: "b", label: "Vía B" },
         ]} onChange={setMapTarget} />}
         {(featureA || (mode === "street" && featureB)) && <ol className="zone-list" aria-label="Vías seleccionadas">
@@ -106,8 +111,12 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
         <CorridorPicker districts={districts} label={mode === "year" ? "Vía" : "Vía A"} id={a} onChange={setA} initial={featureA?.properties ?? initial} />
         {mode === "street" && <CorridorPicker districts={districts} label="Vía B" id={b} onChange={setB} initial={featureB?.properties} />}
         </Disclosure>
-        <YearPicker label={mode === "street" ? "Año de ambas vías" : "Año A"} years={years} year={yearA} onChange={setYearA} />
-        {mode === "year" && <YearPicker label="Año B" years={years} year={yearB} onChange={setYearB} />}
+        {mode === "street" && <label className="corridor-year-toggle">
+          <input type="checkbox" checked={separateYears} onChange={(e) => setSeparateYears(e.target.checked)} />
+          Elegir un año por vía
+        </label>}
+        <YearPicker label={sharedYear ? "Año de ambas vías" : "Año A"} years={years} year={yearA} onChange={setYearA} />
+        {!sharedYear && <YearPicker label="Año B" years={years} year={yearB} onChange={setYearB} />}
         <label className="field-label" htmlFor="corridor-slot">Tipo de día y franja</label>
         <select className="select" id="corridor-slot" disabled={!joint} value={joint ? slot : ALL} onChange={(e) => setSlot(e.target.value)}>
           <option value={ALL}>Año completo</option>
@@ -123,15 +132,16 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
           {!left || !right ? <p>Seleccione {mode === "street" ? "las vías A y B" : "una vía"} en el mapa para consultar su historial.</p> : (
             <>
               <p className="comparison-headline">{comparable
-                ? `Eventos asignados: ${fmtCount(left.count)} a ${fmtCount(right.count)}`
-                : "Registros asignados por corte"}</p>
+                ? mode === "year" ? `Atropellos asignados: de ${fmtCount(left.count)} a ${fmtCount(right.count)}`
+                  : `Atropellos asignados: A ${fmtCount(left.count)}, B ${fmtCount(right.count)}`
+                : "Atropellos asignados por corte"} <InfoTip label="Cómo se asignan los atropellos a una vía" text="Se cuentan atropellos registrados que se pudieron asociar al tramo. Un cruce aporta medio atropello a cada vía. Un punto puede asociarse por proximidad." /></p>
               <div className="comparison-cards">
                 {samples.map((r, i) => (
                   <article key={i} className="comparison-card">
                     <strong><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {r.label}</strong>
                     <p>{r.name}, {fmtValue(r.km, 3)} km</p>
                     <p>{r.source}</p>
-                    <b>{r.count === null ? "Sin dato" : `${fmtCount(r.count)} eventos asignados`}</b>
+                    <b>{countLabel(r.count)}</b>
                     {r.status === "no_locations" && <p>Sin cobertura de ubicación vial para este año.</p>}
                     {r.status === "available" && r.count === null && <p>La publicación no informa un total para este tramo y corte.</p>}
                   </article>
@@ -139,13 +149,13 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
               </div>
               {!distinct ? <Notice>Elija {mode === "street" ? "dos vías distintas" : "dos años distintos"}.</Notice>
                 : !comparable && <p className="comparison-note">La variación de conteos requiere datos en ambos cortes y cobertura equivalente.</p>}
-              <p className="muted small">Los cruces aportan medio evento por vía. Los puntos se pueden asociar por proximidad.</p>
+
             </>
           )}
           {(resultA.error || resultB.error) && <Notice tone="error">{resultA.error?.message ?? resultB.error?.message}</Notice>}
         </section>
         <div className="map-area comparison-map">
-          <div className="map-chip">{mode === "year" ? "Selecciona una vía" : `Selecciona la vía ${mapTarget.toUpperCase()}`}</div>
+          <div className="map-chip">{mode === "year" ? (a ? "Haz clic para cambiar la vía" : "Elige una vía en el mapa") : `El próximo clic cambia la vía ${mapTarget.toUpperCase()}`}</div>
           <CorridorMap data={candidates.loading ? null : candidates.data} scope={districts} colors={colors}
             onSelect={selectOnMap} ariaLabel="Mapa para seleccionar vías" />
           {candidates.loading && <div className="map-loading">Cargando vías</div>}
@@ -160,14 +170,14 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
             const data: CorridorCollection = { ...collectionA, features: [feature] };
             return <div className="map-area comparison-map" key={tag}>
               <div className="map-chip"><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{tag}</span>
-                {sample.year}: {sample.count === null ? "Sin dato" : `${fmtCount(sample.count)} eventos asignados`}
+                {sample.year}: {countLabel(sample.count)}
               </div>
               <CorridorMap data={data} scope={districts} colors={sideColor} ariaLabel={`Mapa de la vía en el corte ${tag}`} />
             </div>;
           })}
         </div>}
         {comparable && (
-          <ComparisonBars metric="observed" title="Eventos asignados por km (sin ajuste)"
+          <ComparisonBars metric="observed" title="Atropellos asignados por km (sin ajuste)"
             rows={samples.map((s) => ({ label: mode === "street" ? s.name : s.label, value: s.count === null ? null : s.count / s.km }))}
             max={Math.max(...samples.map((s) => (s.count ?? 0) / s.km))}
             format={(v) => fmtValue(v, 3)} />
@@ -199,7 +209,7 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
             <div className="comparison-table-wrap">
               <table className="data-table">
                 <caption>Valores por tramo y corte</caption>
-                <thead><tr><th>Vía</th><th>Corte</th><th>Longitud (km)</th><th>Eventos asignados</th><th>Eventos / km (sin ajuste)</th></tr></thead>
+                <thead><tr><th>Vía</th><th>Corte</th><th>Longitud (km)</th><th>Atropellos asignados</th><th>Atropellos / km (sin ajuste)</th></tr></thead>
                 <tbody>{samples.map((r, i) => (
                   <tr key={i}>
                     <th scope="row">{LETTERS[i]}, {r.name}</th><td>{r.label}</td><td>{fmtValue(r.km, 3)}</td>
