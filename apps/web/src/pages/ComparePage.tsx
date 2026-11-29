@@ -90,7 +90,7 @@ function SpatialControls({ districts, units }: { districts: UnitCollection; unit
               <span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span>
               <span className="zone-name">{unitName(id, q.unitType, q.unitType === "cell" ? units : districts)}</span>
               <button type="button" className="icon-btn" aria-label={`Quitar ${id}`} onClick={() => q.removeCompareUnit(id)}>
-                ×
+                <span className="close-icon" aria-hidden="true" />
               </button>
             </li>
           ))}
@@ -322,7 +322,7 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
         {cmp.error && <Notice tone="error">{cmp.error.message}</Notice>}
         {a && b && <p className="comparison-headline">{delta == null
           ? "Variación del índice sin datos"
-          : `Índice estimado: ${fmtIndex(a.risk_index)} → ${fmtIndex(b.risk_index)} (${signed(delta)} puntos)`}</p>}
+          : `Índice estimado: ${fmtIndex(a.risk_index)} a ${fmtIndex(b.risk_index)} (${signed(delta)} puntos)`}</p>}
         <div className="comparison-cards">
           {[q.periodA, q.periodB].map((key, i) => {
             const period = q.periods.find((p) => p.period_id === q.periodId(key));
@@ -334,11 +334,11 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
             </article>;
           })}
         </div>
-        {a && b && !observedComparable && <Notice tone="warn">
+        {a && b && !observedComparable && <p className="comparison-note">
           {a.period.observing_sources.join() !== b.period.observing_sources.join()
             ? "Los conteos observados tienen fuentes y coberturas distintas. La variación mostrada corresponde al índice estimado."
             : "Los conteos de estos cortes requieren la misma cobertura, tipo de día y franja para comparar su variación."}
-        </Notice>}
+        </p>}
         {!sameSlot && <p className="muted small">A y B usan franjas o tipos de día distintos.</p>}
       </section>
       <div className="twin-maps">
@@ -364,12 +364,14 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
       </div>
       <ComparisonMapKey bands={bands} synchronized />
       {comparison && <>
-        <ComparisonBars title="Índice estimado, escala común de 0 a 100" max={100}
+        <div className="comparison-metrics">
+        <ComparisonBars title="Índice estimado (0 a 100)" max={100}
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.risk_index }))}
           format={fmtIndex} />
         {observedComparable && <ComparisonBars metric="observed" title="Atropellos registrados, misma cobertura"
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.observed.events }))}
           max={Math.max(a.observed.events ?? 0, b.observed.events ?? 0)} format={fmtCount} />}
+        </div>
         {unitId && <div className="comparison-cards comparison-series">
           <AnnualSeries unitId={unitId} cut={q.periodA} highlights={sameSlot ? [q.periodA.year, q.periodB.year] : [q.periodA.year, null]} />
           {!sameSlot && <AnnualSeries unitId={unitId} cut={q.periodB} highlights={[null, q.periodB.year]} />}
@@ -416,6 +418,7 @@ function AnnualSeries({ unitId, cut, highlights }: { unitId: string; cut: Period
       <p className="muted small">{DAY_LABEL[cut.dayType]}, {BANDS[cut.band]}</p>
       {data.error && <Notice tone="warn">Serie anual no disponible.</Notice>}
       {data.loading && <p>Cargando serie…</p>}
+      <div className="annual-series-content">
       {items && <svg viewBox="0 0 550 132" className="series" role="img" aria-label="Índice anual de 0 a 100, con los periodos elegidos resaltados">
         {[0, 50, 100].map((value) => <g key={value}>
           <line x1={28} x2={526} y1={y(value)} y2={y(value)} stroke="#ddd" strokeDasharray="3 3" />
@@ -437,6 +440,7 @@ function AnnualSeries({ unitId, cut, highlights }: { unitId: string; cut: Period
           </g>;
         })}
       </svg>}
+      <div className="annual-series-notes">
       {gaps.length > 0 && <p className="muted small">Años sin datos: {gaps.join(", ")}.</p>}
       {new Set(periods.map((p) => p.observing_sources.join())).size > 1 && (
         <p className="muted small">La línea se interrumpe al cambiar de fuente.</p>
@@ -444,6 +448,8 @@ function AnnualSeries({ unitId, cut, highlights }: { unitId: string; cut: Period
       {periods.some((p) => p.year === 2017 && sourceDescription(p).includes("enero–junio")) && (
         <p className="muted small">CENACOM 2017 cubre enero–junio.</p>
       )}
+      </div>
+      </div>
     </section>
   );
 }

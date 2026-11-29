@@ -24,7 +24,7 @@ const pct = (v: number | null | undefined) => (v == null ? "n/a" : `${(v * 100).
 function Change({ row }: { row: ForecastRow }) {
   const d = row.risk_index - row.previous_index;
   if (Math.abs(d) < 2) return <span className="muted">estable</span>;
-  return <span className={d > 0 ? "delta-up" : "delta-down"}>{d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(0)}</span>;
+  return <span className={d > 0 ? "delta-up" : "delta-down"}>{d > 0 ? "+" : "-"}{Math.abs(d).toFixed(0)}</span>;
 }
 
 export function ForecastPage({ units, districts, legend }: Props) {
@@ -114,6 +114,7 @@ export function ForecastPage({ units, districts, legend }: Props) {
         <Segmented label="Franja horaria" value={band} options={BANDS.map((b, i) => ({ value: i, label: b }))} onChange={setBand} />
         <Disclosure
           summary="Cómo se obtiene"
+          defaultOpen
           items={[
             ["Entradas", <>Historial de atropellos y contexto urbano de cada celda, con la población fijada en {last ?? "el último año observado"}.</>],
             ["Años siguientes", "Cada año proyectado sirve de entrada al siguiente; no se incorporan registros nuevos."],
@@ -235,7 +236,7 @@ export function ForecastPage({ units, districts, legend }: Props) {
                 <button type="button" className="link-btn" onClick={() => setSelected(r.unit_id)}>
                   {unitType === "cell" ? `${r.unit_id}, ${r.district_name}` : r.display_name}
                 </button>{" "}
-                {r.previous_index.toFixed(0)} → {r.risk_index.toFixed(0)}
+                {r.previous_index.toFixed(0)} a {r.risk_index.toFixed(0)}
               </li>
             ))}
           </ul>

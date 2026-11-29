@@ -226,7 +226,7 @@ function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; ban
             <h2>{c.street}</h2>
             <p className="muted">{c.district_name}, {fmtValue(c.length_km, 1)} km de vía mapeada</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Cerrar detalle de vía">×</button>
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Cerrar detalle de vía"><span className="close-icon" aria-hidden="true" /></button>
         </div>
         <div className="kpi-row" style={{ marginTop: 12 }}>
           <div className="kpi"><span className="kpi-label">Atropellos</span><span className="kpi-value">{fmtCount(c.events)}</span><span className="kpi-foot">asignados al tramo</span></div>
@@ -267,11 +267,11 @@ function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; ban
         <p className="card-note">Lab: laborable; FdS: fin de semana. Franjas de {BANDS.join(", ")}.</p>
       </section>
       <section className="card">
-        <dl className="kv">
+        <dl className="kv compact corridor-facts">
           <dt>Lesionados</dt><dd>{fmtCount(c.injured)}</dd>
           <dt>Fallecidos</dt><dd>{fmtCount(c.deceased)}</dd>
           <dt>Fuentes</dt><dd>{Object.entries(c.by_family).map(([k, v]) => `${k === "cenacom" ? "CENACOM" : "ONSV"} ${fmtCount(v)}`).join(", ")}</dd>
-          <dt>Ubicación</dt><dd>{Object.entries(c.located_via).map(([k, v]) => `${k === "street" ? "tramo" : k === "intersection" ? "cruce" : "punto asociado por proximidad"} ${fmtCount(v)}`).join(", ")}</dd>
+          <dt>Ubicación</dt><dd>{Object.entries(c.located_via).map(([k, v]) => `${k === "street" ? "tramo" : k === "intersection" ? "cruce" : "punto asociado por proximidad"} (${fmtCount(v)})`).join(", ")}</dd>
           {c.by_vehicle && (
             <>
               <dt>Vehículos</dt>
@@ -279,7 +279,7 @@ function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; ban
                 {Object.entries(c.by_vehicle)
                   .filter(([, v]) => v > 0)
                   .sort((a, b) => b[1] - a[1])
-                  .map(([k, v]) => `${VEHICLE_NAME[k] ?? k} ${fmtCount(v)}`)
+                  .map(([k, v]) => `${VEHICLE_NAME[k] ?? k} (${fmtCount(v)})`)
                   .join(", ")}
               </dd>
             </>
@@ -303,14 +303,15 @@ function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; ban
   );
 }
 
-export function CorridorMap({ data, scope, selected, onSelect, colors }: {
+export function CorridorMap({ data, scope, selected, onSelect, colors, ariaLabel }: {
   data: CorridorCollection | null; scope: UnitCollection; selected?: string | null;
-  onSelect?: (id: string) => void; colors?: ReadonlyMap<string, string>;
+  onSelect?: (id: string) => void; colors?: ReadonlyMap<string, string>; ariaLabel?: string;
 }) {
   const isComparison = colors !== undefined;
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.GeoJSON | null>(null);
+  const previousData = useRef<CorridorCollection | null>(null);
   const select = useRef(onSelect);
   select.current = onSelect;
 
@@ -322,6 +323,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
     return () => {
       layer.current?.remove();
       layer.current = null;
+      previousData.current = null;
       mask.remove();
       m.remove();
       map.current = null;
@@ -332,6 +334,8 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
     const m = map.current;
     if (!m) return;
     layer.current?.remove();
+    const changedData = previousData.current !== data;
+    previousData.current = data;
     if (!data) return;
     const dens = data.features.map((f) => f.properties.rate_adj ?? f.properties.events_per_km).sort((a, b) => a - b);
     const q = (p: number) => dens[Math.min(dens.length - 1, Math.floor(p * dens.length))] ?? 0;
@@ -341,7 +345,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
         const p = f!.properties as CorridorProps;
         const k = cuts.filter((c) => (p.rate_adj ?? p.events_per_km) > c).length;
         const isSel = f!.id === selected || p.corridor_id === selected;
-        return { color: colors?.get(p.corridor_id) ?? (isSel ? "#16181d" : DENSITY_RAMP[k]), weight: isSel || colors ? 7 : 2 + k, opacity: 0.95 };
+        return { color: colors?.get(p.corridor_id) ?? (isSel ? "#16181d" : DENSITY_RAMP[k]), weight: isSel || colors?.has(p.corridor_id) ? 6 : isComparison ? 3 : 2 + k, opacity: isComparison && !colors?.has(p.corridor_id) ? 0.7 : 0.95 };
       },
       onEachFeature: (f, lyr) => {
         const p = f.properties as CorridorProps;
@@ -360,10 +364,10 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
         }
       });
     }
-    if (!selected && layer.current.getBounds().isValid()) {
+    if (!selected && changedData && layer.current.getBounds().isValid()) {
       m.fitBounds(layer.current.getBounds(), { maxZoom: 14, padding: [40, 40] });
     }
   }, [data, selected, colors]);
 
-  return <div ref={host} className="map" role="application" aria-label={isComparison ? "Mapa de vías comparadas" : "Mapa de vías críticas"} />;
+  return <div ref={host} className="map" role="application" aria-label={ariaLabel ?? (isComparison ? "Mapa de vías comparadas" : "Mapa de vías críticas")} />;
 }

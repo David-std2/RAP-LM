@@ -258,7 +258,7 @@ export function SearchSelect({
         />
         {value && (
           <button type="button" className="icon-btn" aria-label={`Quitar ${label.toLowerCase()}`} onClick={() => { setText(""); onChange(null); }}>
-            ×
+            <span className="close-icon" aria-hidden="true" />
           </button>
         )}
         <datalist id={`${id}-list`}>

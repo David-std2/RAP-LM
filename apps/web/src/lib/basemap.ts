@@ -33,7 +33,7 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer, { showLab
       button.type = "button";
       button.title = "Volver a la vista completa de Lima";
       button.setAttribute("aria-label", "Volver a la vista completa de Lima");
-      button.innerHTML = "⤢";
+      button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3h4v4M13 3 9 7M7 13H3V9m0 4 4-4"/></svg>';
       L.DomEvent.disableClickPropagation(button);
       button.onclick = () => m.fitBounds(LIMA_BOUNDS);
       return button;
@@ -41,7 +41,7 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer, { showLab
   });
   new Home({ position: "topright" }).addTo(m);
   m.fitBounds(LIMA_BOUNDS);
-  const resize = new ResizeObserver(() => m.invalidateSize({ pan: false, debounceMoveend: true }));
+  const resize = new ResizeObserver(() => m.invalidateSize({ animate: false, debounceMoveend: true }));
   resize.observe(host);
   m.once("unload", () => resize.disconnect());
   return m;

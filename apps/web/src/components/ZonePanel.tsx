@@ -112,7 +112,7 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             )}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar panel">
-            ×
+            <span className="close-icon" aria-hidden="true" />
           </button>
         </div>
         {result && (
