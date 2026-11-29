@@ -24,9 +24,8 @@ type MapView = "cells" | "districts" | "heat";
 const DENSITY_RAMP = ["#F6DFC4", "#EDB97F", "#D9822B", "#A8561A", "#6B3410"];
 const HOT_RAMP = { 0: "#493BC5", 0.2: "#344BE3", 0.35: "#10C8F0", 0.5: "#17E653", 0.65: "#F5ED21", 0.76: "#FF8C12", 0.88: "#F02010", 1: "#B91008" };
 const INFLUENCE_RAMP = ["#A3DED8", "#65C9C0", "#27A99D", "#087D74", "#064C45"];
-const HEAT_GRADIENT: Record<MapLayer, Record<number, string>> = {
+const HEAT_GRADIENT: Record<Exclude<MapLayer, "record">, Record<number, string>> = {
   risk: HOT_RAMP,
-  record: HOT_RAMP,
   influence: { 0: "#E6F6F4", 0.2: INFLUENCE_RAMP[0], 0.4: INFLUENCE_RAMP[1], 0.6: INFLUENCE_RAMP[2], 0.8: INFLUENCE_RAMP[3], 1: INFLUENCE_RAMP[4] },
 };
 
@@ -68,6 +67,11 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
   const [searchError, setSearchError] = useState("");
   const [layer, setLayer] = useState<MapLayer>("risk");
   const [heat, setHeat] = useState(false);
+  const heatLayer = layer === "influence" ? "influence" : "risk";
+  const changeLayer = (next: MapLayer) => {
+    if (next === "record") setHeat(false);
+    setLayer(next);
+  };
   const [heatContours, setHeatContours] = useState(true);
   const view: MapView = heat ? "heat" : q.unitType === "cell" ? "cells" : "districts";
   const changeView = (v: MapView) => {
@@ -126,19 +130,14 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     () => new Map([...influence.entries()].sort((a, b) => b[1] - a[1]).map(([u], i) => [u, i + 1] as [string, number])),
     [influence],
   );
-  const maxDensity = useMemo(
-    () => Math.max(...(risk.data?.data ?? []).map((r) => (r.observed.events ?? 0) / Math.max(r.unit.area_km2, 0.1)), 0.0001),
-    [risk.data],
-  );
   const heatWeight = useCallback(
     (id: string): number => {
       if (layer === "influence") return influence.get(id) ?? 0;
       const r = results.get(id);
       if (!r) return 0;
-      if (layer === "record") return Math.sqrt(((r.observed.events ?? 0) / Math.max(r.unit.area_km2, 0.1)) / maxDensity);
       return r.risk_index === null ? 0 : r.risk_index / 100;
     },
-    [layer, results, influence, maxDensity],
+    [layer, results, influence],
   );
   // With the Grad-CAM layer the grid is drawn in the district view too: a click
   // on a cell then selects its district, which keeps the district explanation.
@@ -234,16 +233,16 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
           options={[
             { value: "cells", label: "Malla 1 km" },
             { value: "districts", label: "Distritos" },
-            { value: "heat", label: "Calor" },
+            ...(layer === "record" ? [] : [{ value: "heat", label: "Calor" } as const]),
           ]}
           onChange={changeView}
-          hint="Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua. Haz clic para fijar una referencia del lugar y consultar los registros de su celda."
+          hint="Los atropellos registrados se muestran por celda o distrito. Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua. Haz clic para fijar una referencia del lugar y consultar los registros de su celda."
         />
         <OptionList<MapLayer>
           label="Qué mostrar"
           hint="Riesgo estimado: índice de 0 a 100 calculado por la red para el periodo. Atropellos registrados: lo que anotaron las fuentes, sin modelo. Grad-CAM: qué celdas usó la red para estimar la zona elegida."
           value={layer}
-          onChange={setLayer}
+          onChange={changeLayer}
           options={[
             { value: "risk", label: "Riesgo estimado", description: "Índice de la red CNN-RNN para el periodo" },
             { value: "record", label: "Atropellos registrados", description: "Densidad observada en las fuentes" },
@@ -305,7 +304,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             cells={units}
             scope={districts}
             weight={heatWeight}
-            gradient={HEAT_GRADIENT[layer]}
+            gradient={HEAT_GRADIENT[heatLayer]}
             version={`${layer}|${periodId}|${q.selectedUnitId}|${risk.data ? "1" : "0"}|${explanation.data ? "1" : "0"}`}
             selected={q.selectedUnitId}
             point={coordinate}
@@ -397,10 +396,9 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
           {view === "heat" && (
             <section className="legend">
               <strong>Mapa de calor</strong>
-              <p className="legend-sub">{layer === "risk" ? "Índice de riesgo estimado (0 a 100)" : layer === "record" ? "Atropellos registrados por km²" : "Influencia Grad-CAM"}</p>
-              <div style={{ height: 12, borderRadius: 6, background: heatLegend(HEAT_GRADIENT[layer]) }} />
+              <p className="legend-sub">{heatLayer === "risk" ? "Índice de riesgo estimado (0 a 100)" : "Influencia Grad-CAM"}</p>
+              <div style={{ height: 12, borderRadius: 6, background: heatLegend(HEAT_GRADIENT[heatLayer]) }} />
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}><span>Bajo</span><span>Alto</span></div>
-              {layer === "record" && <p className="legend-sub">Escala relativa a la densidad máxima visible: {maxDensity > 0.0001 ? fmtValue(maxDensity, 2) : "0"} eventos/km². Cada mancha representa densidad interpolada entre celdas de 1 km. En cortes con pocos registros, aparecen manchas aisladas. Haz clic para consultar el conteo de la celda. La ausencia de color no demuestra ausencia de atropellos.</p>}
               {layer === "influence" && <p className="legend-sub">{influenceStatus} Se muestran hasta las 40 celdas de mayor influencia, respecto a la máxima.</p>}
               {layer === "risk" && <label className="heat-contour-toggle">
                 <input type="checkbox" checked={heatContours} onChange={(e) => setHeatContours(e.target.checked)} />

@@ -115,8 +115,13 @@ test("E2E-11 D-09: recorded density, continuous heat view and Grad-CAM layer", a
   await ready(page);
   await page.getByRole("radio", { name: /Atropellos registrados/ }).click();
   await expect(page.getByText("Atropellos registrados por km²")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Calor", exact: true })).toHaveCount(0);
+  await page.getByRole("radio", { name: /Riesgo estimado/ }).click();
   await page.getByRole("radio", { name: "Calor" }).click();
   await expect(page.getByLabel("Mapa de calor continuo")).toBeVisible();
+  await page.getByRole("radio", { name: /Atropellos registrados/ }).click();
+  await expect(page.getByLabel("Mapa de calor continuo")).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Malla 1 km" })).toBeChecked();
   await page.getByRole("radio", { name: "Distritos" }).click();
   await page.getByRole("radio", { name: /Grad-CAM/ }).click();
   await page.locator(".leaflet-overlay-pane path").nth(10).dispatchEvent("click");
