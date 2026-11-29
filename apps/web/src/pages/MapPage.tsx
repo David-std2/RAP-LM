@@ -25,7 +25,7 @@ const DENSITY_RAMP = ["#F6DFC4", "#EDB97F", "#D9822B", "#A8561A", "#6B3410"];
 const HOT_RAMP = { 0: "#493BC5", 0.2: "#344BE3", 0.35: "#10C8F0", 0.5: "#17E653", 0.65: "#F5ED21", 0.76: "#FF8C12", 0.88: "#F02010", 1: "#B91008" };
 const INFLUENCE_RAMP = ["#A3DED8", "#65C9C0", "#27A99D", "#087D74", "#064C45"];
 const HEAT_GRADIENT: Record<MapLayer, Record<number, string>> = {
-  risk: { 0: "#f9eee8", 0.2: "#edc5b2", 0.4: "#e39a7c", 0.55: "#d36f53", 0.7: "#af4333", 0.85: "#7c2927", 1: "#4d1717" },
+  risk: HOT_RAMP,
   record: HOT_RAMP,
   influence: { 0: "#E6F6F4", 0.2: INFLUENCE_RAMP[0], 0.4: INFLUENCE_RAMP[1], 0.6: INFLUENCE_RAMP[2], 0.8: INFLUENCE_RAMP[3], 1: INFLUENCE_RAMP[4] },
 };
