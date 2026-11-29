@@ -33,7 +33,7 @@ test("E2E-03 RF-02 RF-08 HU-06 HU-07 HU-23: zone panel with risk, network series
   const panel = page.getByLabel("Panel de zona");
   await expect(panel).toContainText("Riesgo estimado");
   await expect(panel).toContainText("La red año a año");
-  await expect(panel).toContainText("Registro histórico del periodo");
+  await expect(panel).toContainText("Atropellos registrados");
   await expect(panel).toContainText("Frente al contexto");
   await panel.getByText("Procedencia y limitaciones").click();
   await expect(panel).toContainText("Fuentes del periodo");
@@ -65,7 +65,7 @@ test("E2E-05 RF-05 HU-17: compare two districts in the same period", async ({ pa
   await page.getByRole("radio", { name: "Distrito" }).click();
   await page.getByLabel("Añadir distrito").selectOption({ label: "Ate" });
   await page.getByLabel("Añadir distrito").selectOption({ label: "Miraflores" });
-  const table = page.getByRole("table").filter({ hasText: "Dif. con A" });
+  const table = page.getByRole("table").filter({ hasText: "Dif. índice con A" });
   await expect(table.getByRole("row")).toHaveCount(3);
   await expect(page.getByText("Mismo periodo, corrida y escala")).toBeVisible();
 });
@@ -76,8 +76,8 @@ test("E2E-06 RF-06 HU-20: compare one district between two periods", async ({ pa
   await page.getByRole("radio", { name: "Zona entre periodos" }).click();
   await page.getByRole("radio", { name: "Distrito" }).click();
   await page.locator("#temporal-unit").selectOption({ label: "Ate" });
-  await expect(page.getByText("Variación")).toBeVisible();
-  await expect(page.getByText("Serie de años")).toBeVisible();
+  await expect(page.getByText(/Índice estimado:.*puntos/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Serie anual del índice" })).toBeVisible();
 });
 
 test("E2E-07 RF-08 HU-24..HU-26: methodology lists sources, variables, limitations and evaluation", async ({ page }) => {
@@ -104,7 +104,11 @@ test("E2E-10 D-09: critical streets view ranks streets and opens a street detail
   const first = page.getByLabel("Detalle de vías críticas").locator("tbody button").first();
   await expect(first).toBeVisible();
   await first.click();
-  await expect(page.getByText("Atropellos por año")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Atropellos asignados por año" })).toBeVisible();
+  await expect(first).toBeVisible();
+  await page.getByRole("button", { name: "Comparar esta vía" }).click();
+  await expect(page.getByRole("radio", { name: "Vías", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Una vía entre años" })).toBeChecked();
 });
 
 test("E2E-11 D-09: recorded density, continuous heat view and Grad-CAM layer", async ({ page }) => {
@@ -157,4 +161,26 @@ test("E2E-13 D-16: switch chained forecast years and compare with preceding year
   await page.getByRole("radio", { name: "2025", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Mayor aumento frente a 2024" })).toBeVisible();
   await expect(page.getByText(/No se ha validado este horizonte/)).toHaveCount(0);
+});
+
+test("E2E-14: Cercado 2011/2024 separates observation coverage and synchronizes the maps", async ({ page }) => {
+  await ready(page);
+  await page.getByRole("button", { name: "Comparar", exact: true }).click();
+  await page.getByRole("radio", { name: "Zona entre periodos" }).click();
+  await page.getByRole("radio", { name: "Distrito", exact: true }).click();
+  await page.locator("#temporal-unit").selectOption("150101");
+  await page.getByLabel("Año", { exact: true }).nth(0).selectOption("2011");
+  await page.getByLabel("Año", { exact: true }).nth(1).selectOption("2024");
+  await expect(page.getByText(/Índice estimado: .*puntos/)).toBeVisible();
+  await expect(page.getByText(/CENACOM · todas las severidades/)).toBeVisible();
+  await expect(page.getByText(/ONSV · siniestros con peatones/)).toBeVisible();
+  await expect(page.getByText(/Los conteos observados tienen fuentes y coberturas distintas/)).toBeVisible();
+  await expect(page.getByText(/Años sin datos: 2018, 2019, 2020/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Atropellos registrados · misma cobertura/ })).toHaveCount(0);
+  const maps = page.locator(".twin-maps .leaflet-control-scale-line");
+  await page.getByRole("application", { name: "Mapa del periodo A" }).getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => {
+    const [a, b] = await maps.allTextContents();
+    return !!a && a === b;
+  }).toBe(true);
 });

@@ -10,7 +10,7 @@ import { api } from "../api/client";
 import type { CorridorCollection, Explanation, RiskResult } from "../api/types";
 import { useApi } from "../api/useApi";
 import { BANDS, DAY_LABEL, fmtCount, fmtIndex, fmtValue, PARTITION_LABEL, periodLabel, SOURCE_LABEL } from "../lib/format";
-import { FAMILY_LABEL, rankedCounts, SEVERITY_LABEL, sourceDescription, TYPE_LABEL } from "../lib/records";
+import { CENACOM, FAMILY_LABEL, rankedCounts, SEVERITY_LABEL, sourceDescription, TYPE_LABEL } from "../lib/records";
 import { colorFor, inkOn, LEVEL_LABEL, type ClassBand } from "../lib/levels";
 import { useQuery } from "../state/QueryContext";
 import { DivergingBars, LineChart, YearSeriesChart } from "./charts";
@@ -106,7 +106,7 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             <h2>{result ? (result.unit.unit_type === "cell" ? `Celda ${result.unit.unit_id}` : result.unit.display_name) : unitId}</h2>
             {result && (
               <p className="muted">
-                {result.unit.unit_type === "cell" ? `${result.unit.district_name}, UBIGEO ${result.unit.district_id}, 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
+                {result.unit.unit_type === "cell" ? `Distrito principal: ${result.unit.district_name} · UBIGEO ${result.unit.district_id} · 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
               </p>
             )}
           </div>
@@ -394,9 +394,14 @@ function RecordCard({ result }: { result: RiskResult }) {
       <p className="card-note">{sourceDescription(result.period)}. {isCell
         ? "Conteo asignado a la celda. Una vía o un cruce puede contribuir a varias celdas."
         : "Conteo distrital. Incluye casos ubicados únicamente por distrito."}</p>
+      {isCell && result.period.year >= 2011 && result.period.year <= 2014
+        && result.period.observing_sources.includes(CENACOM) && (
+        <p className="card-note">En estos años, CENACOM identifica el distrito de la comisaría. Consulte el registro distrital.</p>
+      )}
       {counts && total !== null ? (
         <>
           <p className="field-label">Subtipos más frecuentes</p>
+          {total > 0 && <p className="muted small">Participación sobre {fmtCount(total)} eventos del corte.</p>}
           <SubtypeBars counts={counts} total={total} limit={3} legacy={legacy} />
           {rankedCounts(counts).length > 3 && (
             <details><summary>Ver desglose completo</summary><SubtypeBars counts={counts} total={total} legacy={legacy} /></details>

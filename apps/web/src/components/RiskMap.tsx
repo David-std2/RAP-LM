@@ -10,6 +10,31 @@ import { addScopeMask, createBaseMap, LIMA_BOUNDS } from "../lib/basemap";
 import { colorFor, type ClassBand } from "../lib/levels";
 
 const synchronized = new WeakSet<L.Map>();
+const ARROWS: Record<string, [number, number]> = {
+  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+};
+
+function focusNeighbor(map: L.Map, group: L.GeoJSON, from: L.Polygon, [dx, dy]: [number, number]) {
+  const origin = map.project(from.getBounds().getCenter());
+  let best = Infinity;
+  let nearest = from;
+  group.eachLayer((layer) => {
+    const polygon = layer as L.Polygon;
+    const p = map.project(polygon.getBounds().getCenter()).subtract(origin);
+    const forward = p.x * dx + p.y * dy;
+    const sideways = Math.abs(p.x * dy - p.y * dx);
+    const score = forward + 2 * sideways;
+    if (forward > 1 && sideways <= forward && score < best) {
+      best = score;
+      nearest = polygon;
+    }
+  });
+  if (nearest !== from) {
+    const center = nearest.getBounds().getCenter();
+    if (!map.getBounds().pad(-0.1).contains(center)) map.panTo(center, { animate: false });
+    (nearest.getElement() as SVGElement | undefined)?.focus({ preventScroll: true });
+  }
+}
 
 export interface RiskMapProps {
   units: UnitCollection;
@@ -87,6 +112,7 @@ export function RiskMap(props: RiskMapProps) {
     const m = map.current;
     if (!m) return;
     layer.current?.remove();
+    let tabStop: SVGElement | null = null;
     layer.current = L.geoJSON(props.units as GeoJSON.FeatureCollection, {
       style: () => ({ weight: 0.5, color: "#FFFFFF", fillOpacity: 0.9 }),
       onEachFeature: (feature, lyr) => {
@@ -99,15 +125,29 @@ export function RiskMap(props: RiskMapProps) {
             const el = poly.getElement() as SVGElement | undefined;
             if (!el) return;
             const { district_name, display_name, unit_type } = feature.properties;
-            el.tabIndex = 0;
+            el.tabIndex = tabStop === null ? 0 : -1;
+            tabStop ??= el;
             el.setAttribute("role", "button");
+            el.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space");
             el.setAttribute("aria-label", unit_type === "cell" ? `Celda ${id}, ${district_name}` : display_name);
-            el.addEventListener("focus", () => handlers.current.onHover?.(id, null));
+            el.addEventListener("focus", () => {
+              if (tabStop) tabStop.tabIndex = -1;
+              el.tabIndex = 0;
+              tabStop = el;
+              handlers.current.onHover?.(id, null);
+            });
             el.addEventListener("blur", () => handlers.current.onHover?.(null, null));
             el.addEventListener("keydown", (e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 handlers.current.onSelect?.(id);
+                return;
+              }
+              const direction = ARROWS[e.key];
+              if (direction && layer.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                focusNeighbor(m, layer.current, poly, direction);
               }
             });
           });
