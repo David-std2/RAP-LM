@@ -26,9 +26,11 @@ export function useApi<T>(
     const controller = new AbortController();
     setState((s) => ({ ...s, loading: true, error: null }));
     load(controller.signal)
-      .then((data) => setState({ data, error: null, loading: false }))
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ data, error: null, loading: false });
+      })
       .catch((error: Error) => {
-        if (error.name === "AbortError") return;
+        if (controller.signal.aborted || error.name === "AbortError") return;
         setState({ data: null, error, loading: false });
       });
     return () => controller.abort();

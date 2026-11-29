@@ -8,7 +8,7 @@ request (RG-02) and without prescribing interventions (RG-03).
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
@@ -69,34 +69,149 @@ def get_corridors(
     district_ids: Annotated[str | None, Query(description="Comma-separated UBIGEO")] = None,
     limit: Annotated[int, Query(ge=1, le=2000)] = 300,
     min_events: Annotated[float, Query(ge=0)] = 1,
+    min_length_km: Annotated[float, Query(ge=0)] = 0,
+    ranking: Literal["events", "adjusted"] = "events",
+    corridor_id: Annotated[str | None, Query(max_length=80)] = None,
 ) -> Response:
     ctx = Context(conn)
     districts = _csv(district_ids, "district_ids", UBIGEO)
     where = "AND c.district_id IN :d" if districts else ""
+    by_id = "AND c.corridor_id = :id" if corridor_id else ""
+    order = "rate_adj" if ranking == "adjusted" else "events"
+    # Compute the prior from the full published city network before any UI filters.
     q = text(
         f"""
+        WITH prior AS (
+          SELECT sum(events) / nullif(sum(length_km), 0) AS city_rate
+          FROM corridor WHERE run_id = :r
+        ), ranked AS (
+          SELECT c.*, (c.events + 0.5 * prior.city_rate) / (c.length_km + 0.5) AS rate_adj
+          FROM corridor c CROSS JOIN prior
+          WHERE c.run_id = :r AND c.events >= :m AND c.length_km >= :km {where} {by_id}
+          ORDER BY {order} DESC, c.corridor_id LIMIT :lim
+        )
         SELECT json_build_object('type', 'FeatureCollection', 'run_id', :r,
+          'coverage', (SELECT corridor_summary->'coverage' FROM model_card WHERE run_id = :r),
+          'located_years', (SELECT corridor_summary->'located_years'
+                            FROM model_card WHERE run_id = :r),
           'features', coalesce(json_agg(json_build_object(
             'type', 'Feature', 'id', c.corridor_id,
             'properties', json_build_object(
               'corridor_id', c.corridor_id, 'district_id', c.district_id,
               'district_name', d.name, 'street', c.street, 'length_km', c.length_km,
               'events', c.events, 'events_per_km', c.events_per_km, 'rank', c.rank,
+              'rate_adj', c.rate_adj, 'by_type', c.by_type,
+              'by_cut', CASE WHEN :detail THEN c.by_cut END,
               'cumulative_event_share', c.cumulative_event_share, 'injured', c.injured,
               'deceased', c.deceased, 'mean_risk_index', c.mean_risk_index,
               'by_family', c.by_family, 'by_year', c.by_year, 'by_subperiod', c.by_subperiod,
               'located_via', c.located_via, 'by_vehicle', c.by_vehicle, 'by_factor', c.by_factor),
-            'geometry', ST_AsGeoJSON(c.geom, 6)::json) ORDER BY c.events DESC), '[]'::json))::text
-        FROM (SELECT * FROM corridor c WHERE c.run_id = :r AND c.events >= :m {where}
-              ORDER BY c.events DESC LIMIT :lim) c
-        JOIN district d ON d.district_id = c.district_id
+            'geometry', ST_AsGeoJSON(c.geom, 6)::json)
+            ORDER BY c.{order} DESC, c.corridor_id), '[]'::json))::text
+        FROM ranked c JOIN district d ON d.district_id = c.district_id
         """
     )
-    params: dict[str, Any] = {"r": ctx.run_id, "m": min_events, "lim": limit}
+    params: dict[str, Any] = {
+        "r": ctx.run_id, "m": min_events, "lim": limit, "km": min_length_km,
+        "detail": bool(corridor_id),
+    }
+    if corridor_id:
+        params["id"] = corridor_id
     if districts:
         q = q.bindparams(bindparam("d", expanding=True))
         params["d"] = districts
     return Response(conn.execute(q, params).scalar_one(), media_type="application/geo+json")
+
+
+class CaseContribution(BaseModel):
+    type: str
+    severity: str
+    precision: str
+    location_basis: str
+    family: str
+    streets: list[str]
+    weight: float
+
+
+class ObservedCases(BaseModel):
+    run_id: str
+    status: Literal["available", "unpublished", "outside_coverage"]
+    total_cases: int | None = None
+    by_type: dict[str, float] | None = None
+    cases: list[CaseContribution] = []
+
+
+@router.get("/observed-cases", response_model=ObservedCases)
+def get_observed_cases(
+    conn: Conn,
+    unit_id: str,
+    period_id: str,
+    unit_type: UnitTypeQ = "cell",
+    limit: Annotated[int, Query(ge=0, le=50)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ObservedCases:
+    ctx = Context(conn)
+    ctx.unit(unit_type, unit_id)
+    period = ctx.period(period_id)
+    if not any(period.observing_sources):
+        return ObservedCases(run_id=ctx.run_id, status="outside_coverage")
+    published = conn.execute(
+        text("SELECT corridor_summary->'observed_cases' FROM model_card WHERE run_id = :r"),
+        {"r": ctx.run_id},
+    ).scalar()
+    if not published:
+        return ObservedCases(run_id=ctx.run_id, status="unpublished")
+    row = conn.execute(
+        text("""
+        SELECT by_type, jsonb_array_length(cases) AS total_cases,
+          ARRAY(SELECT value FROM jsonb_array_elements(cases) WITH ORDINALITY
+                ORDER BY ordinality LIMIT :lim OFFSET :off) AS page
+        FROM observed_case_group
+        WHERE run_id = :r AND period_id = :p AND representation_id = :rep AND unit_id = :u
+        """),
+        {"r": ctx.run_id, "p": period_id, "rep": repo.REPRESENTATION[unit_type],
+         "u": unit_id, "lim": limit, "off": offset},
+    ).mappings().first()
+    return ObservedCases(
+        run_id=ctx.run_id, status="available",
+        total_cases=row["total_cases"] if row else 0,
+        by_type=row["by_type"] if row else {},
+        cases=[CaseContribution(**case) for case in row["page"]] if row else [],
+    )
+
+
+class MapReference(BaseModel):
+    run_id: str
+    district_name: str | None
+    street: str | None
+
+
+@router.get("/map-reference", response_model=MapReference)
+def get_map_reference(
+    conn: Conn,
+    lat: Annotated[float, Query(ge=-90, le=90)],
+    lng: Annotated[float, Query(ge=-180, le=180)],
+) -> MapReference:
+    ctx = Context(conn)
+    params = {"r": ctx.run_id, "lat": lat, "lng": lng}
+    point = "ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)"
+    districts = conn.execute(text(f"""
+        SELECT district_id, name FROM district WHERE ST_Covers(geom, {point}) LIMIT 2
+    """), params).mappings().all()
+    if len(districts) != 1:
+        return MapReference(run_id=ctx.run_id, district_name=None, street=None)
+    district = districts[0]
+    streets = conn.execute(text(f"""
+        SELECT street, ST_Distance(geom::geography, ({point})::geography) AS metres
+        FROM corridor
+        WHERE run_id = :r AND district_id = :d AND ST_DWithin(geom, {point}, 0.001)
+        ORDER BY metres LIMIT 2
+    """), {**params, "d": district["district_id"]}).mappings().all()
+    street = None
+    if streets and streets[0]["metres"] <= 35:
+        if len(streets) == 1 or streets[1]["metres"] - streets[0]["metres"] >= 15:
+            street = streets[0]["street"]
+    return MapReference(run_id=ctx.run_id, district_name=district["name"], street=street)
 
 
 @router.get(

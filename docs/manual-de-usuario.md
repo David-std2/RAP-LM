@@ -41,7 +41,7 @@ intervenciones**.
    las fuentes, con su propia escala) o *Grad-CAM* (qué zonas pesan en la estimación de la zona seleccionada;
    disponible para los distritos y para las celdas de mayor riesgo de 2024).
 3. **Periodo:** elija el año en la lista o avance con las flechas, el tipo de día y la franja. Solo aparecen años
-   con alguna fuente (2011 a 2017 y 2021 a 2024). Todas las vistas usan el mismo periodo.
+   con alguna fuente (2011 a 2017 y 2021 a 2024). Vías críticas usa el historial de su publicación y la comparación temporal tiene sus propios cortes.
 4. **Filtros:** active uno o más chips de nivel (alto, medio, bajo; cada uno indica cuántas zonas tiene) o escriba
    un distrito. Las unidades fuera del filtro se atenúan y un resumen indica lo que se muestra; *Quitar filtros*
    restablece el conjunto completo. Abrir o cerrar una zona no cambia los filtros.
@@ -50,6 +50,9 @@ intervenciones**.
 6. **Pasar el cursor:** en *Riesgo estimado* muestra el índice y su nivel, el valor esperado, si la estimación
    sube o baja frente al año anterior y la diferencia con el promedio histórico; en *Atropellos registrados*, los
    registros con su severidad y los peatones afectados; en *Grad-CAM*, la influencia de la celda y su posición.
+   La referencia del mapa muestra la vía cercana si la cartografía publicada permite identificarla. Cuando
+   hay ambigüedad, quedan las coordenadas. En una celda limítrofe, el distrito del punto puede diferir del
+   distrito principal de la celda. Use Tab para entrar al mapa, las flechas para recorrer celdas y Intro para abrir el detalle.
 7. **Navegar:** rueda o botones para acercar, arrastre para desplazarse, botón ⤢ para volver a toda Lima.
 8. **Leyenda:** abajo a la izquierda, con rangos numéricos y nombres de nivel (no depende solo del color).
 
@@ -63,7 +66,7 @@ clic en una de ellas la selecciona. Al hacer clic en una celda o distrito, el pa
 | Riesgo estimado | Tabla con el índice y el valor de frecuencia, severidad y razón frente al contexto; barra de posición en la escala y diferencia frente al promedio histórico. |
 | La red año a año | Atropellos que la red esperaba registrar frente a los registrados, año por año. Muestra cómo la parte recurrente sigue la evolución; clic en un año para cambiar el periodo. |
 | Perfil horario | Índice en las ocho combinaciones de tipo de día y franja del año activo; clic para cambiar de franja. |
-| Registro histórico | Total del periodo con desglose por subtipo, severidad, vehículo, servicio de transporte y factores registrados; lesionados y fallecidos. |
+| Atropellos registrados | Hasta tres subtipos con conteo y participación en el total del corte. Abra el desglose para ver más subtipos y los campos disponibles de severidad, vehículo, servicio, factores y víctimas. Si la publicación incluye casos, puede consultar su clasificación y precisión. |
 | Entorno de la zona | Cada indicador del entorno con su valor y su posición en Lima (bajo, medio, alto), por ejemplo pocos semáforos por km de vía. Describe el entorno; no recomienda intervenciones. |
 | Qué impulsa la estimación | Cuánto cambia la estimación si cada grupo de variables (población, transporte, comercio, infraestructura peatonal, vías arteriales, atropellos del año previo) se reemplaza por el promedio de Lima. Rojo eleva, petróleo reduce. Es asociación del modelo, no causalidad. |
 | Influencia (Grad-CAM) | Con la capa Grad-CAM del mapa, qué celdas pesan en la estimación de la zona elegida (la más influyente vale 100 %). Disponible para los 43 distritos y las 400 celdas de mayor riesgo de 2024. |
@@ -86,27 +89,20 @@ Es un insumo de planificación, no una alerta en tiempo real.
 
 ## 4. Vías críticas
 
-Vista a nivel de calle, en la línea de las redes de alto riesgo de los programas Visión Cero:
-
-- el mapa dibuja cada calle con grosor y color según sus atropellos por km;
-- el ranking ordena las calles por densidad; clic en una calle para ver sus atropellos por año, cuándo ocurren
-  (tipo de día y franja), lesionados, fallecidos, fuentes y el riesgo modelado medio de las celdas que cruza;
-- la curva de concentración muestra qué parte de los atropellos ubicados se acumula en una pequeña parte de la
-  longitud de calles;
-- el detalle de cada calle incluye los vehículos involucrados y los factores registrados más frecuentes;
-- *Exportar CSV* descarga el ranking.
-
-Un cruce reparte medio evento a cada una de sus calles; las avenidas de doble calzada suman ambas vías en su
-longitud. Es registro histórico, no predicción.
+Elija un distrito, la longitud mínima y el máximo de tramos. El mapa y el CSV usan el mismo
+conjunto que el ranking. Cada fila identifica la vía y el distrito. Al seleccionarla, el mapa resalta
+su geometría y el panel mantiene el ranking accesible junto al detalle. La tasa del ranking
+está ajustada por km sobre el historial CENACOM 2011–2017 (2017 hasta junio) y ONSV 2021–2024.
+El detalle muestra conteos asignados, subtipos si están publicados, vehículos y factores disponibles.
+Un cruce aporta medio evento a cada vía y un punto puede asociarse a una vía cercana.
 
 ## 5. Comparar
 
-- **Zonas en un periodo:** agregue de 2 a 4 zonas (clic en el mapa o *Añadir distrito*). Todas usan el periodo
-  activo, la misma corrida y la misma escala. La tabla muestra índice, nivel, diferencia con la zona A, promedio
-  histórico y registro.
-- **Zona entre periodos:** elija una zona y dos periodos (A y B); los dos mapas muestran la misma geometría. Se ven
-  la variación y la serie de años (sin unir 2017 con 2021, porque 2018 a 2020 no tienen fuente).
-- Celdas y distritos no se comparan entre sí: usan escalas distintas.
+- **Zonas en un periodo:** agregue de 2 a 4 unidades del mismo tipo. A identifica la zona de referencia, resaltada en el mapa. Las barras alineadas y la tabla muestran el índice y los conteos del corte.
+- **Zona entre periodos:** elija una zona y los cortes A y B. Arriba se lee la variación del índice estimado junto a la cobertura de ambos registros. Los mapas comparten centro y zoom. La gráfica A/B usa la escala común y la serie anual señala A y B, los años sin datos y los cambios de fuente.
+- **Vías:** *Comparar esta vía* abre el tramo y su distrito. Compare la misma vía entre años o elija dos tramos en un mismo corte. El filtro de día y franja requiere un agregado conjunto publicado. Use los totales anuales disponibles en publicaciones anteriores. Los valores por km de esta vista se calculan con los conteos asignados y la longitud de cada tramo.
+- Expanda el desglose para consultar los subtipos disponibles y use la tabla o el CSV para los valores exactos.
+- CENACOM reúne todas las severidades. ONSV reúne siniestros con peatones y al menos una víctima fatal. En Cercado de Lima, 2011 y 2024 permiten comparar el índice estimado. Los conteos de las dos fuentes se leen con su propia cobertura.
 
 ## 6. Análisis
 

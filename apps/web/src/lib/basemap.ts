@@ -10,7 +10,7 @@ export const LIMA_BOUNDS = L.latLngBounds([-12.52, -77.2], [-11.57, -76.62]);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 const ATTRIBUTION = "Mapa base &copy; Esri, HERE, Garmin, &copy; colaboradores de OpenStreetMap";
 
-export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
+export function createBaseMap(host: HTMLElement, renderer: L.Renderer, { showLabels = true } = {}): L.Map {
   const m = L.map(host, { renderer, zoomSnap: 0.25, minZoom: 9, maxZoom: 17, maxBounds: LIMA_BOUNDS.pad(0.5) });
   L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
     attribution: ATTRIBUTION,
@@ -21,7 +21,7 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
   const labels = m.createPane("labels");
   labels.style.zIndex = "650";
   labels.style.pointerEvents = "none";
-  L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
+  if (showLabels) L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
     maxNativeZoom: 16,
     maxZoom: 18,
     pane: "labels",
@@ -33,7 +33,7 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
       button.type = "button";
       button.title = "Volver a la vista completa de Lima";
       button.setAttribute("aria-label", "Volver a la vista completa de Lima");
-      button.innerHTML = "⤢";
+      button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3h4v4M13 3 9 7M7 13H3V9m0 4 4-4"/></svg>';
       L.DomEvent.disableClickPropagation(button);
       button.onclick = () => m.fitBounds(LIMA_BOUNDS);
       return button;
@@ -41,6 +41,9 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
   });
   new Home({ position: "topright" }).addTo(m);
   m.fitBounds(LIMA_BOUNDS);
+  const resize = new ResizeObserver(() => m.invalidateSize({ animate: false, debounceMoveend: true }));
+  resize.observe(host);
+  m.once("unload", () => resize.disconnect());
   return m;
 }
 

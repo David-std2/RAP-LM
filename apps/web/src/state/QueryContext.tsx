@@ -20,7 +20,7 @@ export interface QueryState {
   districtIds: string[]; // empty = all
   selectedUnitId: string | null;
   compareUnitIds: string[];
-  compareMode: "spatial" | "temporal";
+  compareMode: "spatial" | "temporal" | "corridors";
   temporalUnitId: string | null;
   periodA: PeriodKey;
   periodB: PeriodKey;
@@ -35,7 +35,7 @@ interface QueryActions {
   select: (unitId: string | null) => void;
   addCompareUnit: (unitId: string) => void;
   removeCompareUnit: (unitId: string) => void;
-  setCompareMode: (m: "spatial" | "temporal") => void;
+  setCompareMode: (m: "spatial" | "temporal" | "corridors") => void;
   setTemporalUnit: (unitId: string | null) => void;
   setPeriodA: (patch: Partial<PeriodKey>) => void;
   setPeriodB: (patch: Partial<PeriodKey>) => void;

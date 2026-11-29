@@ -1,7 +1,7 @@
 // Small SVG chart kit (no chart library): thin marks, recessive grid, one
 // y-axis, legend for >= 2 series and a hover tooltip on every mark.
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { fmtNumber } from "../lib/format";
 
@@ -18,8 +18,17 @@ const fmt = (v: number) =>
   fmtNumber(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2);
 
 function Tip({ x, y, children }: { x: number | string; y: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const tip = ref.current;
+    const wrap = tip?.parentElement;
+    if (!tip || !wrap) return;
+    const half = tip.offsetWidth / 2;
+    const center = Math.max(half, Math.min(wrap.clientWidth - half, tip.offsetLeft));
+    tip.style.translate = `${center - tip.offsetLeft}px 0`;
+  });
   return (
-    <div className="chart-tip" style={{ left: x, top: y }}>
+    <div ref={ref} className="chart-tip" style={{ left: x, top: y }}>
       {children}
     </div>
   );
@@ -208,6 +217,7 @@ export function LineChart({
   const ref = useRef<HTMLDivElement>(null);
   const [hx, setHx] = useState<number | null>(null);
   const xs = useMemo(() => [...new Set(all.map((p) => p[0]))].sort((a, b) => a - b), [all]);
+  const xTicks = new Map([(x0 + x1) / 2, x0, x1].filter(Number.isFinite).map((v) => [xFormat(v), v]));
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const vx = x0 + ((e.clientX - box.left) / box.width * W - pad.l) / (W - pad.l - pad.r) * (x1 - x0);
@@ -230,9 +240,9 @@ export function LineChart({
           );
         })}
         {y0 < 0 && <line className="axis" x1={pad.l} x2={W - pad.r} y1={sy(0)} y2={sy(0)} />}
-        {[x0, (x0 + x1) / 2, x1].map((v) => (
-          <text key={v} x={sx(v)} y={H - 14} textAnchor="middle">
-            {xFormat(v)}
+        {[...xTicks].map(([label, v]) => (
+          <text key={label} x={sx(v)} y={H - 14} textAnchor="middle">
+            {label}
           </text>
         ))}
         {xLabel && (

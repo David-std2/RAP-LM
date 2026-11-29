@@ -9,7 +9,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CorridorCollection, CorridorProps, Meta, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
-import { LineChart } from "../components/charts";
+import { HISTORY } from "../lib/records";
+import { SubtypeBars } from "../components/RecordBreakdown";
+import { LineChart, type LineSeries } from "../components/charts";
 import { FACTOR_LABEL } from "../components/ZonePanel";
 import { Disclosure, InfoTip, Notice } from "../components/Controls";
 import { addScopeMask, createBaseMap } from "../lib/basemap";
@@ -36,35 +38,25 @@ interface Props {
   districts: UnitCollection;
   meta: Meta;
   bands: ClassBand[];
-  initialDistrict: string | null;
+  district: string;
+  onDistrict: (id: string) => void;
+  onCompare: (corridor: CorridorProps) => void;
 }
 
-export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props) {
-  const [district, setDistrict] = useState<string>(initialDistrict ?? "");
+export function CorridorsPage({ districts, meta, bands, district, onDistrict, onCompare }: Props) {
   const [limit, setLimit] = useState(300);
   const [minKm, setMinKm] = useState(0.3);
   const [selected, setSelected] = useState<string | null>(null);
   const data = useApi(
-    (s) => api.corridors({ districtIds: district ? [district] : undefined, limit, minEvents: 1 }, s),
-    [district, limit],
+    (s) => api.corridors({
+      districtIds: district ? [district] : undefined, limit, minEvents: 0,
+      minLengthKm: minKm, ranking: "adjusted",
+    }, s),
+    [district, limit, minKm],
   );
   const all = useApi((s) => api.model(s), []);
-  // Rates of very short segments are unstable (24 events on 0.1 km = 240/km). The ranking
-  // uses a smoothed rate that adds PRIOR_KM of street at the citywide rate (empirical
-  // Bayes); long streets barely change, short ones are pulled towards the city mean.
-  const enriched = useMemo<CorridorCollection | null>(() => {
-    if (!data.data) return null;
-    const fs = data.data.features;
-    const city = fs.reduce((a, f) => a + f.properties.events, 0) / Math.max(fs.reduce((a, f) => a + f.properties.length_km, 0), 1e-9);
-    return {
-      ...data.data,
-      features: fs
-        .filter((f) => f.properties.length_km >= minKm)
-        .map((f) => ({ ...f, properties: { ...f.properties, rate_adj: (f.properties.events + city * PRIOR_KM) / (f.properties.length_km + PRIOR_KM) } })),
-    };
-  }, [data.data, minKm]);
+  const enriched = !data.loading ? data.data : null;
   const features = enriched?.features ?? [];
-  const sorted = useMemo(() => [...features].sort((a, b) => (b.properties.rate_adj ?? 0) - (a.properties.rate_adj ?? 0)), [features]);
   const current = features.find((f) => f.id === selected)?.properties ?? null;
   const summary = all.data?.corridor_summary;
   const options = useMemo(
@@ -78,6 +70,7 @@ export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props
     { header: "length_km", value: (r) => r.length_km },
     { header: "events", value: (r) => r.events },
     { header: "events_per_km", value: (r) => r.events_per_km },
+    { header: "adjusted_events_per_km", value: (r) => r.rate_adj ?? null },
     { header: "injured", value: (r) => r.injured },
     { header: "deceased", value: (r) => r.deceased },
     { header: "mean_risk_index", value: (r) => r.mean_risk_index },
@@ -89,19 +82,18 @@ export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props
         <div>
           <h2 className="rail-title">Vías críticas</h2>
           <p className="rail-lead">
-            Calles con más atropellos registrados por kilómetro, 2011–2017 y 2021–2024. Es historial observado, no una
-            predicción.
+            Tasa histórica ajustada por km. {HISTORY}.
           </p>
           {summary && (
             <p className="rail-lead">
-              El 10 % de la longitud de calles con mayor densidad concentra el{" "}
+              En Lima, el 10 % de la longitud de calles con mayor densidad concentra el{" "}
               <strong>{Math.round((summary.concentration["10%_length"] ?? 0) * 100)} %</strong> de los atropellos ubicados.
             </p>
           )}
         </div>
         <div className="rail-section">
           <label className="field-label" htmlFor="corr-district">Distrito</label>
-          <select id="corr-district" className="select" value={district} onChange={(e) => { setDistrict(e.target.value); setSelected(null); }}>
+          <select id="corr-district" className="select" value={district} onChange={(e) => { onDistrict(e.target.value); setSelected(null); }}>
             <option value="">Los 43 distritos (los más críticos)</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>{o.name}</option>
@@ -116,12 +108,13 @@ export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props
             <option value={0.5}>0,5 km</option>
             <option value={1}>1 km</option>
           </select>
-          <button type="button" className="btn" disabled={!features.length} onClick={() => exportCsv(`rap-lm-vias-criticas${district ? `-${district}` : ""}`, sorted.map((f) => f.properties), columns, meta, `corridors ${district || "all"}`)}>
+          <button type="button" className="btn" disabled={!features.length} onClick={() => exportCsv(`rap-lm-vias-criticas${district ? `-${district}` : ""}`, features.map((f) => f.properties), columns, meta, `${HISTORY} | distrito ${district || "todos"} | mínimo ${minKm} km | máximo ${limit} tramos`)}>
             Exportar CSV
           </button>
         </div>
         <Disclosure
           summary="Cómo se calcula la tasa"
+          defaultOpen
           items={[
             ["Tasa ajustada", <>Se suman {fmtValue(PRIOR_KM, 1)} km con la tasa media de Lima a cada calle, para que un tramo corto con pocos atropellos no quede con una tasa desproporcionada.</>],
             ["Cruces", "Un atropello en un cruce reparte medio evento a cada calle."],
@@ -151,45 +144,45 @@ export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props
         <div className="map-scope">Provincia de Lima, 43 distritos</div>
       </main>
 
-      <aside className="zone-panel" aria-label="Detalle de vías críticas">
-        {current ? (
-          <CorridorDetail c={current} bands={bands} onBack={() => setSelected(null)} />
-        ) : (
-          <section className="card">
+      <aside className={`zone-panel corridor-panel${selected ? " has-selection" : ""}`} aria-label="Detalle de vías críticas">
+          <section className="card corridor-ranking">
             <header>
               <h3>Calles con mayor tasa <InfoTip text="Atropellos registrados por kilómetro de calle, con una tasa ajustada para que los tramos muy cortos no dominen el ranking." align="right" /></h3>
-              <span className="card-sub">{features.length} tramos</span>
+              <span className="card-sub">{features.length} tramos (máximo {limit})</span>
             </header>
+            {!data.loading && !data.error && features.length === 0 && <Notice>No hay tramos para estos filtros.</Notice>}
+            <div className="corridor-ranking-scroll" tabIndex={0} aria-label="Ranking de vías">
             <table className="panel-table">
               <thead>
                 <tr>
                   <th scope="col" className="num">#</th>
                   <th scope="col">Calle</th>
-                  <th scope="col" className="num">Atrop.</th>
+                  <th scope="col" className="num" title="Atropellos asignados al tramo">Asign.</th>
                   <th scope="col" className="num">km</th>
-                  <th scope="col" className="num" title="Atropellos por km, tasa ajustada">Por km</th>
+                  <th scope="col" className="num" title="Atropellos por km, tasa ajustada">Por km (ajustado)</th>
                 </tr>
               </thead>
               <tbody>
-                {sorted.slice(0, 40).map((f, i) => (
-                  <tr key={f.id} onClick={() => setSelected(f.id)}>
+                {features.map((f, i) => (
+                  <tr key={f.id} className={f.id === selected ? "corridor-selected" : ""} onClick={() => setSelected(f.id)}>
                     <td className="num muted">{i + 1}</td>
                     <td>
-                      <button type="button" className="link-btn" onClick={(e) => { e.stopPropagation(); setSelected(f.id); }}>
+                      <button type="button" className="link-btn" aria-pressed={f.id === selected} onClick={(e) => { e.stopPropagation(); setSelected(f.id); }}>
                         {f.properties.street}
                       </button>
                       <span className="sub">{f.properties.district_name}</span>
                     </td>
                     <td className="num">{fmtCount(f.properties.events)}</td>
                     <td className="num">{fmtValue(f.properties.length_km, 1)}</td>
-                    <td className="num strong">{fmtValue(f.properties.rate_adj ?? f.properties.events_per_km, 1)}</td>
+                    <td className="num strong">{fmtValue(f.properties.rate_adj ?? f.properties.events_per_km, 2)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="card-note">Por km: tasa ajustada. Clic en una calle para ver su detalle. Fuente: atropellos CENACOM 2011–2017 y ONSV 2021–2024 ubicados sobre calles de OpenStreetMap.</p>
+            </div>
+            <p className="card-note">{HISTORY}. Eventos asignados a vías de OpenStreetMap. ONSV cubre siniestros con al menos una víctima fatal.</p>
           </section>
-        )}
+        {current && <CorridorDetail c={current} bands={bands} onBack={() => setSelected(null)} onCompare={() => onCompare(current)} />}
         {summary && !current && (
           <section className="card">
             <header>
@@ -217,8 +210,12 @@ export function CorridorsPage({ districts, meta, bands, initialDistrict }: Props
   );
 }
 
-function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBand[]; onBack: () => void }) {
+function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; bands: ClassBand[]; onBack: () => void; onCompare: () => void }) {
   const years = Object.keys(c.by_year).sort();
+  const history: LineSeries[] = [
+    { name: "CENACOM", color: "var(--chart-2)", points: years.filter((y) => +y <= 2017).map((y) => [Number(y), c.by_year[y]]) },
+    { name: "ONSV", color: "var(--chart-1)", points: years.filter((y) => +y >= 2021).map((y) => [Number(y), c.by_year[y]]) },
+  ];
   const peak = c.by_subperiod.indexOf(Math.max(...c.by_subperiod));
   const riskColor = colorFor(c.mean_risk_index, bands);
   return (
@@ -229,10 +226,10 @@ function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBa
             <h2>{c.street}</h2>
             <p className="muted">{c.district_name}, {fmtValue(c.length_km, 1)} km de vía mapeada</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Volver al ranking">×</button>
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Cerrar detalle de vía"><span className="close-icon" aria-hidden="true" /></button>
         </div>
         <div className="kpi-row" style={{ marginTop: 12 }}>
-          <div className="kpi"><span className="kpi-label">Atropellos</span><span className="kpi-value">{fmtCount(c.events)}</span><span className="kpi-foot">registrados</span></div>
+          <div className="kpi"><span className="kpi-label">Atropellos</span><span className="kpi-value">{fmtCount(c.events)}</span><span className="kpi-foot">asignados al tramo</span></div>
           <div className="kpi"><span className="kpi-label">Por km, ajustado</span><span className="kpi-value">{fmtValue(c.rate_adj ?? c.events_per_km, 1)}</span><span className="kpi-foot">sin ajustar {fmtValue(c.events_per_km, 1)} en {fmtValue(c.length_km, 2)} km</span></div>
           <div className="kpi">
             <span className="kpi-label">Riesgo modelado</span>
@@ -240,12 +237,19 @@ function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBa
             <span className="kpi-foot"><span className="swatch" style={{ background: riskColor ?? undefined }} /> índice medio de sus celdas</span>
           </div>
         </div>
+        <div className="zone-actions"><button className="btn" type="button" onClick={onCompare}>Comparar esta vía</button></div>
       </section>
       <section className="card">
-        <header><h3>Atropellos por año</h3></header>
+        <Disclosure summary="Subtipos asignados a la vía" defaultOpen>
+        <p className="card-note">{HISTORY}. Porcentaje sobre {fmtCount(c.events)} eventos asignados.</p>
+        {c.by_type ? <SubtypeBars counts={c.by_type} total={c.events} /> : <p className="muted small">Sin desglose en el artefacto publicado.</p>}
+        </Disclosure>
+      </section>
+      <section className="card">
+        <header><h3>Atropellos asignados por año</h3></header>
         <LineChart
           height={130}
-          series={[{ name: "Atropellos", color: "var(--chart-2)", points: years.map((y) => [Number(y), c.by_year[y]]) }]}
+          series={history.filter((series) => series.points.length > 0)}
           xFormat={(v) => String(Math.round(v))}
           yFormat={(v) => v.toFixed(0)}
         />
@@ -263,11 +267,11 @@ function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBa
         <p className="card-note">Lab: laborable; FdS: fin de semana. Franjas de {BANDS.join(", ")}.</p>
       </section>
       <section className="card">
-        <dl className="kv">
+        <dl className="kv compact corridor-facts">
           <dt>Lesionados</dt><dd>{fmtCount(c.injured)}</dd>
           <dt>Fallecidos</dt><dd>{fmtCount(c.deceased)}</dd>
           <dt>Fuentes</dt><dd>{Object.entries(c.by_family).map(([k, v]) => `${k === "cenacom" ? "CENACOM" : "ONSV"} ${fmtCount(v)}`).join(", ")}</dd>
-          <dt>Ubicación</dt><dd>{Object.entries(c.located_via).map(([k, v]) => `${k === "street" ? "tramo" : k === "intersection" ? "cruce" : "punto"} ${fmtCount(v)}`).join(", ")}</dd>
+          <dt>Ubicación</dt><dd>{Object.entries(c.located_via).map(([k, v]) => `${k === "street" ? "tramo" : k === "intersection" ? "cruce" : "punto asociado por proximidad"} (${fmtCount(v)})`).join(", ")}</dd>
           {c.by_vehicle && (
             <>
               <dt>Vehículos</dt>
@@ -275,7 +279,7 @@ function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBa
                 {Object.entries(c.by_vehicle)
                   .filter(([, v]) => v > 0)
                   .sort((a, b) => b[1] - a[1])
-                  .map(([k, v]) => `${VEHICLE_NAME[k] ?? k} ${fmtCount(v)}`)
+                  .map(([k, v]) => `${VEHICLE_NAME[k] ?? k} (${fmtCount(v)})`)
                   .join(", ")}
               </dd>
             </>
@@ -299,29 +303,39 @@ function CorridorDetail({ c, bands, onBack }: { c: CorridorProps; bands: ClassBa
   );
 }
 
-function CorridorMap({ data, scope, selected, onSelect }: { data: CorridorCollection | null; scope: UnitCollection; selected: string | null; onSelect: (id: string) => void }) {
+export function CorridorMap({ data, scope, selected, onSelect, colors, ariaLabel }: {
+  data: CorridorCollection | null; scope: UnitCollection; selected?: string | null;
+  onSelect?: (id: string) => void; colors?: ReadonlyMap<string, string>; ariaLabel?: string;
+}) {
+  const isComparison = colors !== undefined;
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.GeoJSON | null>(null);
+  const previousData = useRef<CorridorCollection | null>(null);
   const select = useRef(onSelect);
   select.current = onSelect;
 
   useEffect(() => {
     if (!host.current) return;
-    const m = createBaseMap(host.current, L.canvas({ padding: 0.3 }));
+    const m = createBaseMap(host.current, L.svg({ padding: 0.3 }), { showLabels: !isComparison });
     const mask = addScopeMask(m, scope);
     map.current = m;
     return () => {
+      layer.current?.remove();
+      layer.current = null;
+      previousData.current = null;
       mask.remove();
       m.remove();
       map.current = null;
     };
-  }, [scope]);
+  }, [scope, isComparison]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
     layer.current?.remove();
+    const changedData = previousData.current !== data;
+    previousData.current = data;
     if (!data) return;
     const dens = data.features.map((f) => f.properties.rate_adj ?? f.properties.events_per_km).sort((a, b) => a - b);
     const q = (p: number) => dens[Math.min(dens.length - 1, Math.floor(p * dens.length))] ?? 0;
@@ -331,21 +345,29 @@ function CorridorMap({ data, scope, selected, onSelect }: { data: CorridorCollec
         const p = f!.properties as CorridorProps;
         const k = cuts.filter((c) => (p.rate_adj ?? p.events_per_km) > c).length;
         const isSel = f!.id === selected || p.corridor_id === selected;
-        return { color: isSel ? "#16181d" : DENSITY_RAMP[k], weight: isSel ? 7 : 2 + k, opacity: 0.95 };
+        return { color: colors?.get(p.corridor_id) ?? (isSel ? "#16181d" : DENSITY_RAMP[k]), weight: isSel || colors?.has(p.corridor_id) ? 6 : isComparison ? 3 : 2 + k, opacity: isComparison && !colors?.has(p.corridor_id) ? 0.7 : 0.95 };
       },
       onEachFeature: (f, lyr) => {
         const p = f.properties as CorridorProps;
-        lyr.bindTooltip(`<b>${p.street}</b><br>${p.district_name}<br>${fmtCount(p.events)} atropellos en ${fmtValue(p.length_km, 2)} km, ${fmtValue(p.rate_adj ?? p.events_per_km, 1)} por km ajustado`, { sticky: true });
-        lyr.on("click", () => select.current(p.corridor_id));
+        const label = document.createElement("span");
+        label.textContent = `${p.street}, ${p.district_name}`;
+        lyr.bindTooltip(label, { sticky: true });
+        lyr.on("click", () => select.current?.(p.corridor_id));
       },
     }).addTo(m);
     if (selected) {
       layer.current.eachLayer((l) => {
         const pl = l as L.Polyline & { feature: { properties: CorridorProps } };
-        if (pl.feature.properties.corridor_id === selected) m.fitBounds(pl.getBounds(), { maxZoom: 15, padding: [60, 60] });
+        if (pl.feature.properties.corridor_id === selected) {
+          pl.bringToFront();
+          m.fitBounds(pl.getBounds(), { maxZoom: 15, padding: [60, 60] });
+        }
       });
     }
-  }, [data, selected]);
+    if (!selected && changedData && layer.current.getBounds().isValid()) {
+      m.fitBounds(layer.current.getBounds(), { maxZoom: 14, padding: [40, 40] });
+    }
+  }, [data, selected, colors]);
 
-  return <div ref={host} className="map" role="application" aria-label="Mapa de vías críticas" />;
+  return <div ref={host} className="map" role="application" aria-label={ariaLabel ?? (isComparison ? "Mapa de vías comparadas" : "Mapa de vías críticas")} />;
 }

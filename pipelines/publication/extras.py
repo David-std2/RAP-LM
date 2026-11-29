@@ -21,7 +21,7 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-from pipelines.publication import context_profile
+from pipelines.publication import context_profile, observed_detail
 
 
 def publish_extras(url: str, dataset: Path, run: Path) -> dict:
@@ -37,12 +37,22 @@ def publish_extras(url: str, dataset: Path, run: Path) -> dict:
     profiles = context_profile.build(dataset)
 
     with psycopg.connect(url) as conn, conn.cursor() as cur:
-        cur.execute("SELECT status FROM model_run WHERE run_id = %s", (run_id,))
+        cur.execute("SELECT status FROM model_run WHERE run_id = %s FOR UPDATE", (run_id,))
         row = cur.fetchone()
         if not row or row[0] != "published":
             raise SystemExit(f"run {run_id} is not published")
         for table in ("corridor", "unit_explanation", "model_card", "forecast"):
             cur.execute(f"DELETE FROM {table} WHERE run_id = %s", (run_id,))  # noqa: S608
+        manifest_path = dataset / "dataset_manifest.json"
+        coverage = (
+            json.loads(manifest_path.read_text(encoding="utf-8")).get("coverage")
+            if manifest_path.is_file() else None
+        )
+        summary = {
+            **corridors["summary"],
+            "coverage": coverage,
+            "observed_cases": observed_detail.publish(cur, run_id, dataset / "events.csv"),
+        }
         cur.execute(
             "INSERT INTO model_card VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
@@ -54,7 +64,7 @@ def publish_extras(url: str, dataset: Path, run: Path) -> dict:
                 Jsonb(attribution["groups"]),
                 Jsonb(whatif["factors"]),
                 Jsonb(whatif["variables"]),
-                Jsonb(corridors["summary"]),
+                Jsonb(summary),
             ),
         )
         n_units = 0
@@ -82,10 +92,11 @@ def publish_extras(url: str, dataset: Path, run: Path) -> dict:
                 """INSERT INTO corridor (run_id, corridor_id, district_id, street, length_km,
                    events, events_per_km, rank, cumulative_event_share, injured, deceased,
                    mean_risk_index, by_family, by_year, by_subperiod, located_via, by_vehicle,
-                   by_factor,
+                   by_factor, by_type, by_cut,
                    geom)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                   ST_Multi(ST_CollectionExtract(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326), 2)))""",
+                   %s, %s, ST_Multi(ST_CollectionExtract(
+                     ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326), 2)))""",
                 (
                     run_id,
                     p["corridor_id"],
@@ -105,6 +116,8 @@ def publish_extras(url: str, dataset: Path, run: Path) -> dict:
                     Jsonb(p["located_via"]),
                     Jsonb(p["by_vehicle"]) if p.get("by_vehicle") else None,
                     Jsonb(p["by_factor"]) if p.get("by_factor") else None,
+                    Jsonb(p["by_type"]) if "by_type" in p else None,
+                    Jsonb(p["by_cut"]) if "by_cut" in p else None,
                     json.dumps(f["geometry"]),
                 ),
             )

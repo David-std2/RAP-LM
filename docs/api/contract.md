@@ -70,3 +70,50 @@ Pronóstico anual de la red publicada, con horizontes encadenados (D-11, D-16). 
 índice descendente, filas con `risk_index`, `risk_level`, `index_low`, `index_high` (rango del ensamble),
 `previous_index` (año inmediatamente anterior al horizonte) y `expected_events` (solo distritos). `404 NO_FORECAST` si no hay datos para el horizonte y subperiodo solicitados. El rango del ensamble no es un intervalo de predicción calibrado.
 
+
+### Observed cases and cartographic reference
+
+- `GET /api/v1/map-reference?lat=…&lng=…` returns `run_id`, `district_name` and `street`. The point is classified against the district polygons. Where a single district covers the point, the API can return the nearest published named corridor within 35 m, provided the next candidate is at least 15 m farther away. It returns null where the evidence is ambiguous or insufficient. The corridor network is a subset of OpenStreetMap. This lookup describes the map position and has no link to individual events.
+- `GET /api/v1/observed-cases?unit_type=cell|district&unit_id=…&period_id=…` returns the published run, availability, weighted `by_type`, row count `total_cases`, and an optionally paginated `cases` array. Default `limit=0` returns the summary. Request `limit=1..50` and a nonnegative `offset` for rows. Unknown units and periods return 404.
+- Status `unpublished` means no case layer for that run. `outside_coverage` means there is no observing source for the period. `available` can have zero rows. A district row counts once. A cell row carries the original allocation weight. Row counts across cells cannot be added as distinct cases.
+- The response exposes subtype, severity, precision, location basis, source family and, for supported street or intersection records, matched street names. No source IDs for individual cases, coordinates, free-text records or personal data are published. Station-proxy cases stay at district level. Cell contributions from street or intersection allocations carry their original precision.
+- The older `risk.breakdown.type.otro` bucket can include unclassified values. The case layer preserves the explicit `otro` code and uses `sin_clasificar` for blanks and unrecognized codes.
+
+### `GET /api/v1/corridors`
+
+The default ordering is assigned-event count. `ranking=adjusted` orders by
+`rate_adj = (events + 0.5 × city_rate) / (length_km + 0.5)`, where `city_rate` is the ratio
+of assigned events to mapped length across the full published network. District, minimum event
+count and `min_length_km` filters apply before ordering and `limit`. The adjusted rate is a
+historical ranking measure. For cut-specific rates, divide assigned events in that cut by mapped km.
+
+`by_type` covers the same full history as `events`. An exact `corridor_id` request (with
+`min_events=0` to include half-event corridors) includes `by_cut`, keyed by
+`year|weekday-or-weekend|band`, then source family, then subtype. Band indices 0–3 match
+`/periods`. `coverage` lists the inclusive source observation windows and `located_years` lists
+years with nondistrict event precision in the fused artifact. The aggregation uses the same
+weight across the total, subtype and cut. A matched intersection contributes 0.5 to each street.
+A georeferenced point assigned within the 60 m tolerance is an association by proximity.
+District-only records do not contribute.
+
+Earlier corridor artifacts have null `by_type`, `by_cut` and coverage metadata. They still serve
+the annual marginal where published. For a missing historical key, the UI shows missing data
+unless coverage and location metadata support a zero. The independent annual and subperiod
+marginals do not identify a joint cut. Varying source population or coverage prevents a count delta.
+
+#### Regenerate the analyst layers locally
+
+After applying Alembic revision `0008`, use the exact fused dataset, matching harmonized event
+coordinates and already published run. No model fit or export is needed. Keep source snapshots
+and generated files outside Git.
+
+```bash
+python -m pipelines.fusion.corridors --dataset "$DATASET" --harmonized "$HARMONIZED" \
+  --boundary "$BOUNDARY" --results "$RUN/results.csv"
+RAPLM_PUBLISHER_URL="$LOCAL_PUBLISHER_URL" python -m pipelines.publication.extras \
+  --dataset "$DATASET" --run "$RUN"
+```
+
+The second command republishes the analyst layers in one transaction. Existing layers retain
+annual fallback until this runs with the enriched artifact and fused `events.csv`. The model
+results and the published-run pointer are independent of this refresh.

@@ -316,7 +316,7 @@ function Change({ meta, units, districts, openUnit }: Props & { bands: ClassBand
     <section className="analysis-panel split">
       <div className="map-area">
         <div className="map-chip">
-          <strong>Cambio de índice {idA} → {idB}</strong>
+          <strong>Cambio de índice {idA} a {idB}</strong>
           <span className="muted small">Rojo sube, azul baja, gris ±8 puntos; trama = sin resultado en algún periodo</span>
         </div>
         <RiskMap
