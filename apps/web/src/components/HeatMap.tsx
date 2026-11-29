@@ -66,7 +66,7 @@ export function HeatMap(p: Props) {
 
   useEffect(() => {
     if (!host.current) return;
-    const m = createBaseMap(host.current, L.canvas());
+    const m = createBaseMap(host.current, L.svg());
     const mask = addScopeMask(m, p.scope);
     const find = (ll: L.LatLng) =>
       cellBoxes.find((c) => ll.lat >= c.south && ll.lat <= c.north && ll.lng >= c.west && ll.lng <= c.east)?.id ?? null;
@@ -78,6 +78,10 @@ export function HeatMap(p: Props) {
     });
     map.current = m;
     return () => {
+      marker.current?.remove();
+      overlay.current?.remove();
+      marker.current = null;
+      overlay.current = null;
       mask.remove();
       m.remove();
       map.current = null;

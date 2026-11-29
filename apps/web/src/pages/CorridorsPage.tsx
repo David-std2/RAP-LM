@@ -313,10 +313,12 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
 
   useEffect(() => {
     if (!host.current) return;
-    const m = createBaseMap(host.current, L.canvas({ padding: 0.3 }));
+    const m = createBaseMap(host.current, L.svg({ padding: 0.3 }));
     const mask = addScopeMask(m, scope);
     map.current = m;
     return () => {
+      layer.current?.remove();
+      layer.current = null;
       mask.remove();
       m.remove();
       map.current = null;
