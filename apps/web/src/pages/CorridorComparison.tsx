@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { CorridorCollection, CorridorProps, Meta, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
 import { COMPARISON_COLORS, ComparisonBars, LETTERS } from "../components/ComparisonBars";
-import { Notice, Segmented } from "../components/Controls";
+import { Disclosure, Notice, Segmented } from "../components/Controls";
 import { SubtypeBars } from "../components/RecordBreakdown";
 import { compatibleCorridorYears, corridorMeasure, type CorridorCut } from "../lib/corridorComparison";
 import { exportCsv } from "../lib/export";
@@ -14,7 +14,7 @@ import { useQuery } from "../state/QueryContext";
 import { CorridorMap } from "./CorridorsPage";
 
 const ALL = "all";
-const name = (c: CorridorProps) => `${c.street} · ${c.district_name}`;
+const name = (c: CorridorProps) => `${c.street}, ${c.district_name}`;
 
 export function CorridorComparison({ districts, initial, meta, modes }: { districts: UnitCollection; initial: CorridorProps | null; meta: Meta; modes: ReactNode }) {
   const q = useQuery();
@@ -50,10 +50,10 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
       const measure = corridorMeasure(properties, cut, collectionA.coverage ?? {}, collectionA.located_years ?? null, sources);
       return {
         ...measure, sources, year, name: name(properties), id: properties.corridor_id, km: properties.length_km,
-        label: dayType ? `${year} · ${DAY_LABEL[dayType as keyof typeof DAY_LABEL]} · ${BANDS[Number(band)]}` : `${year} · todas las franjas`,
+        label: dayType ? `${year}, ${DAY_LABEL[dayType as keyof typeof DAY_LABEL]}, ${BANDS[Number(band)]}` : `${year}, todas las franjas`,
         source: measure.windows.length
           ? measure.windows.map(([family, [start, end]]) =>
-            `${FAMILY_LABEL[family] ?? family} · ${FAMILY_SCOPE[family] ?? "registro observado"} · ${start} a ${end}`).join(" / ")
+            `${FAMILY_LABEL[family] ?? family}, ${FAMILY_SCOPE[family] ?? "registro observado"}, ${start} a ${end}`).join(" / ")
           : period ? sourceDescription(period) : "Sin fuente de eventos",
       };
     }) : [];
@@ -79,12 +79,12 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
         <select className="select" id="corridor-slot" disabled={!joint} value={joint ? slot : ALL} onChange={(e) => setSlot(e.target.value)}>
           <option value={ALL}>Año completo</option>
           {Object.entries(DAY_LABEL).flatMap(([key, label]) => BANDS.map((hours, i) => (
-            <option key={`${key}|${i}`} value={`${key}|${i}`}>{label} · {hours}</option>
+            <option key={`${key}|${i}`} value={`${key}|${i}`}>{label}, {hours}</option>
           )))}
         </select>
         {featureA && featureB && !joint && <p className="muted small">Solo hay totales anuales disponibles para estas vías.</p>}
       </aside>
-      <main className="comparison-scroll">
+      <main className={`comparison-scroll${left && right ? "" : " comparison-pick"}`}>
         <section className="comparison-summary">
           <h2>{mode === "year" && featureA ? name(featureA.properties) : "Comparación de vías"}</h2>
           {!left || !right ? <p>Elija {mode === "street" ? "dos vías" : "una vía"} para consultar su historial.</p> : (
@@ -94,9 +94,9 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
                 : "Registros asignados por corte"}</p>
               <div className="comparison-cards">
                 {samples.map((r, i) => (
-                  <article key={i} className="comparison-card" style={{ borderColor: COMPARISON_COLORS[i] }}>
-                    <strong>{LETTERS[i]} · {r.label}</strong>
-                    <p>{r.name} · {fmtValue(r.km, 3)} km</p>
+                  <article key={i} className="comparison-card">
+                    <strong><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {r.label}</strong>
+                    <p>{r.name}, {fmtValue(r.km, 3)} km</p>
                     <p>{r.source}</p>
                     <b>{r.count === null ? "Sin dato" : `${fmtCount(r.count)} eventos asignados`}</b>
                     {r.status === "no_locations" && <p>Sin cobertura de ubicación vial para este año.</p>}
@@ -111,25 +111,27 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
           )}
           {(resultA.error || resultB.error) && <Notice tone="error">{resultA.error?.message ?? resultB.error?.message}</Notice>}
         </section>
-        {map && <div className="map-area comparison-map"><CorridorMap data={map} scope={districts} colors={colors} /></div>}
+        <div className="map-area comparison-map"><CorridorMap data={map} scope={districts} colors={colors} /></div>
         {comparable && (
-          <ComparisonBars title="Eventos asignados por km (sin ajuste)"
+          <ComparisonBars metric="observed" title="Eventos asignados por km (sin ajuste)"
             rows={samples.map((s) => ({ label: mode === "street" ? s.name : s.label, value: s.count === null ? null : s.count / s.km }))}
             max={Math.max(...samples.map((s) => (s.count ?? 0) / s.km))}
             format={(v) => fmtValue(v, 3)} />
         )}
         {samples.length > 0 && (
           <section className="comparison-details">
+            <Disclosure summary="Subtipos asignados por corte">
             <div className="comparison-cards">
               {samples.map((r, i) => (
                 <article key={i}>
-                  <h3>{LETTERS[i]} · Subtipos asignados</h3>
+                  <h3><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {r.name}</h3>
                   {r.counts && r.count !== null
-                    ? <SubtypeBars counts={r.counts} total={r.count} color={COMPARISON_COLORS[i]} />
+                    ? <SubtypeBars counts={r.counts} total={r.count} />
                     : <p className="muted small">Desglose sin datos para este corte.</p>}
                 </article>
               ))}
             </div>
+            </Disclosure>
             <button type="button" className="btn" onClick={() => exportCsv("rap-lm-comparar-vias", samples, [
               { header: "corridor_id", value: (row) => row.id },
               { header: "via_distrito", value: (row) => row.name },
@@ -146,7 +148,7 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
                 <thead><tr><th>Vía</th><th>Corte</th><th>Longitud (km)</th><th>Eventos asignados</th><th>Eventos / km (sin ajuste)</th></tr></thead>
                 <tbody>{samples.map((r, i) => (
                   <tr key={i}>
-                    <th scope="row">{LETTERS[i]} · {r.name}</th><td>{r.label}</td><td>{fmtValue(r.km, 3)}</td>
+                    <th scope="row">{LETTERS[i]}, {r.name}</th><td>{r.label}</td><td>{fmtValue(r.km, 3)}</td>
                     <td>{fmtCount(r.count)}</td><td>{fmtValue(r.count === null ? null : r.count / r.km, 3)}</td>
                   </tr>
                 ))}</tbody>
@@ -181,7 +183,7 @@ function CorridorPicker({ districts, id, label, initial, onChange }: {
     .sort((a, b) => a.street.localeCompare(b.street, "es"));
   if (initial?.corridor_id === id && !items.some((c) => c.corridor_id === id)) items.unshift(initial);
   return <div className="corridor-picker">
-    <label className="field-label" htmlFor={districtInput}>Distrito · {label}</label>
+    <label className="field-label" htmlFor={districtInput}>Distrito, {label}</label>
     <select className="select" id={districtInput} value={district} onChange={(e) => { setDistrict(e.target.value); onChange(""); }}>
       {districts.features.map((f) => <option key={f.properties.unit_id} value={f.properties.unit_id}>{f.properties.display_name}</option>)}
     </select>

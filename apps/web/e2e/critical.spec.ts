@@ -172,8 +172,8 @@ test("E2E-14: Cercado 2011/2024 separates observation coverage and synchronizes 
   await page.getByLabel("Año", { exact: true }).nth(0).selectOption("2011");
   await page.getByLabel("Año", { exact: true }).nth(1).selectOption("2024");
   await expect(page.getByText(/Índice estimado: .*puntos/)).toBeVisible();
-  await expect(page.getByText(/CENACOM · todas las severidades/)).toBeVisible();
-  await expect(page.getByText(/ONSV · siniestros con peatones/)).toBeVisible();
+  await expect(page.getByText(/CENACOM, todas las severidades/)).toBeVisible();
+  await expect(page.getByText(/ONSV, siniestros con peatones/)).toBeVisible();
   await expect(page.getByText(/Los conteos observados tienen fuentes y coberturas distintas/)).toBeVisible();
   await expect(page.getByText(/Años sin datos: 2018, 2019, 2020/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Atropellos registrados · misma cobertura/ })).toHaveCount(0);

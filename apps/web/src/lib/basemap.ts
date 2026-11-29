@@ -41,6 +41,9 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer, { showLab
   });
   new Home({ position: "topright" }).addTo(m);
   m.fitBounds(LIMA_BOUNDS);
+  const resize = new ResizeObserver(() => m.invalidateSize({ pan: false, debounceMoveend: true }));
+  resize.observe(host);
+  m.once("unload", () => resize.disconnect());
   return m;
 }
 

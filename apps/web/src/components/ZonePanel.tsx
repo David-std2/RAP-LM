@@ -107,7 +107,7 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             <h2>{result ? (result.unit.unit_type === "cell" ? `Celda ${result.unit.unit_id}` : result.unit.display_name) : unitId}</h2>
             {result && (
               <p className="muted">
-                {result.unit.unit_type === "cell" ? `Distrito principal: ${result.unit.district_name} · UBIGEO ${result.unit.district_id} · 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
+                {result.unit.unit_type === "cell" ? `Distrito principal: ${result.unit.district_name}, UBIGEO ${result.unit.district_id}, 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
               </p>
             )}
           </div>
@@ -405,13 +405,12 @@ function RecordCard({ result }: { result: RiskResult }) {
           {total > 0 && <p className="muted small">Participación sobre {fmtCount(total)} eventos del corte.</p>}
           <SubtypeBars counts={counts} total={total} limit={3} legacy={legacy} />
           {rankedCounts(counts).length > 3 && (
-            <details><summary>Ver desglose completo</summary><SubtypeBars counts={counts} total={total} legacy={legacy} /></details>
+            <Disclosure summary="Ver desglose completo"><SubtypeBars counts={counts} total={total} legacy={legacy} /></Disclosure>
           )}
         </>
       ) : <p className="card-note">Desglose de subtipos sin datos para este corte.</p>}
       {b && total !== null && total > 0 && (
-        <details className="record-extra">
-          <summary>Severidad, vehículos, servicio y factores</summary>
+        <Disclosure className="record-extra" summary="Severidad, vehículos, servicio y factores">
           <Breakdown title="Severidad" data={b.severity} labels={SEVERITY_LABEL} color="#bf3a2e" hideZero />
           {b.vehicle && <Breakdown title="Vehículo (participaciones asignadas)" data={b.vehicle} labels={VEHICLE_LABEL} color="var(--chart-3)" hideZero />}
           {b.service && <Breakdown title="Servicio (participaciones asignadas)" data={b.service} labels={SERVICE_LABEL} color="var(--chart-1)" hideZero />}
@@ -420,7 +419,7 @@ function RecordCard({ result }: { result: RiskResult }) {
             {result.observed.pedestrians_injured !== null && <><dt>Peatones lesionados</dt><dd>{fmtCount(result.observed.pedestrians_injured)}</dd></>}
             {result.observed.pedestrians_deceased !== null && <><dt>Peatones fallecidos</dt><dd>{fmtCount(result.observed.pedestrians_deceased)}</dd></>}
           </dl>
-        </details>
+        </Disclosure>
       )}
       {(details?.total_cases ?? 0) > 0 && (
         <button className="btn" type="button" aria-expanded={offset !== null} onClick={() => setOffset(offset === null ? 0 : null)}>
@@ -435,10 +434,10 @@ function RecordCard({ result }: { result: RiskResult }) {
           <ul className="case-list">
             {cases.map((row, i) => (
               <li key={offset + i}>
-                <strong>{TYPE_LABEL[row.type] ?? row.type} · {SEVERITY_LABEL[row.severity] ?? row.severity}</strong>
+                <strong>{TYPE_LABEL[row.type] ?? row.type}, {SEVERITY_LABEL[row.severity] ?? row.severity}</strong>
                 <span>{PRECISION[row.precision] ?? "Precisión sin dato"}{row.location_basis === "station_proxy" ? " de la comisaría" : ""}</span>
                 {row.streets.length > 0 && <span>{row.streets.join(" con ")}</span>}
-                <span>{FAMILY_LABEL[row.family] ?? row.family}{isCell && ` · aporte a la celda: ${fmtValue(row.weight, 3)}`}</span>
+                <span>{FAMILY_LABEL[row.family] ?? row.family}{isCell && `, aporte a la celda: ${fmtValue(row.weight, 3)}`}</span>
               </li>
             ))}
           </ul>

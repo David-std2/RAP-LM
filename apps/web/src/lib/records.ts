@@ -33,9 +33,9 @@ export function sourceDescription(period: Period): string {
     if (source === CENACOM) {
       const coverage = period.year === 2017 ? ", enero–junio" : "";
       const location = period.year <= 2014 ? ", distrito de la comisaría" : "";
-      return `CENACOM · ${FAMILY_SCOPE.cenacom}${coverage}${location}`;
+      return `CENACOM, ${FAMILY_SCOPE.cenacom}${coverage}${location}`;
     }
-    if (source === ONSV) return `ONSV · ${FAMILY_SCOPE.onsv}`;
+    if (source === ONSV) return `ONSV, ${FAMILY_SCOPE.onsv}`;
     return SOURCE_LABEL[source] ?? source;
   }).join(" / ") || "Sin fuente de eventos";
 }

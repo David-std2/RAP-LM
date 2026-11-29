@@ -7,7 +7,7 @@ import type { Map as LeafletMap } from "leaflet";
 import { api } from "../api/client";
 import type { Comparison, CorridorProps, Meta, Period, RiskResult, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
-import { Notice, PeriodPicker, Segmented } from "../components/Controls";
+import { Disclosure, Notice, PeriodPicker, Segmented } from "../components/Controls";
 import { COMPARISON_COLORS, ComparisonBars, LETTERS } from "../components/ComparisonBars";
 import { SubtypeBars } from "../components/RecordBreakdown";
 import { RiskMap } from "../components/RiskMap";
@@ -142,13 +142,13 @@ function SpatialView({ units, districts, bands }: { units: UnitCollection; distr
   const labels = useMemo(() => new Map(q.compareUnitIds.map((id, i) => [id, LETTERS[i]])), [q.compareUnitIds]);
 
   return (
-    <main className="comparison-scroll">
+    <main className={`comparison-scroll${comparison ? "" : " comparison-pick"}`}>
       <section className="comparison-summary">
         <h2>Zonas en un periodo</h2>
-        <p>{keyLabel(q.active)}{first && ` · ${sourceDescription(first.period)}`}</p>
+        <p>{keyLabel(q.active)}{first && `, ${sourceDescription(first.period)}`}</p>
         {q.compareUnitIds[0] && <p>Referencia A <strong>{unitName(q.compareUnitIds[0], q.unitType, q.unitType === "cell" ? units : districts)}</strong></p>}
         {comparison?.comparable && largest && <p className="comparison-headline">
-          Mayor índice estimado: {displayName(largest.result)} · {fmtIndex(largest.result.risk_index)} de 100
+          Mayor índice estimado: {displayName(largest.result)}, {fmtIndex(largest.result.risk_index)} de 100
         </p>}
         {q.compareUnitIds.length < 2 && <Notice>Elija al menos dos zonas para comparar.</Notice>}
         {cmp.error && <Notice tone="error">{cmp.error.message}</Notice>}
@@ -174,10 +174,10 @@ function SpatialView({ units, districts, bands }: { units: UnitCollection; distr
       </div>
       <ComparisonMapKey bands={bands} />
       {comparison && <>
-        <ComparisonBars title="Índice estimado · escala común de 0 a 100" max={100}
+        <ComparisonBars title="Índice estimado, escala común de 0 a 100" max={100}
           rows={comparison.items.map(({ result }) => ({ label: displayName(result), value: result.risk_index }))}
           format={fmtIndex} />
-        <ComparisonBars title={q.unitType === "cell" ? "Atropellos registrados asignados a cada celda" : "Atropellos registrados por distrito"}
+        <ComparisonBars metric="observed" title={q.unitType === "cell" ? "Atropellos registrados asignados a cada celda" : "Atropellos registrados por distrito"}
           max={Math.max(...comparison.items.map(({ result }) => result.observed.events ?? 0))}
           rows={comparison.items.map(({ result }) => ({ label: displayName(result), value: result.observed.events }))}
           format={fmtCount} />
@@ -232,20 +232,19 @@ function ZoneDetails({ cmp, bands }: { cmp: Comparison; bands: ClassBand[] }) {
         </tbody>
       </table>
       </div>
-      <details>
-        <summary>Subtipos y denominadores del registro</summary>
+      <Disclosure summary="Subtipos y denominadores del registro">
         <div className="comparison-cards">
           {cmp.items.map(({ result }, i) => (
             <article key={i}>
-              <h3>{LETTERS[i]} · {temporal ? periodLabel(result.period) : displayName(result)}</h3>
+              <h3><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {temporal ? periodLabel(result.period) : displayName(result)}</h3>
               <p className="muted small">{fmtCount(result.observed.events)} registros {result.unit.unit_type === "cell" ? "asignados a la celda" : "del distrito"}</p>
               {result.breakdown && result.observed.events !== null
-                ? <SubtypeBars counts={result.breakdown.type} total={result.observed.events} legacy color={COMPARISON_COLORS[i]} />
+                ? <SubtypeBars counts={result.breakdown.type} total={result.observed.events} legacy />
                 : <p className="muted small">Subtipos sin datos.</p>}
             </article>
           ))}
         </div>
-      </details>
+      </Disclosure>
     </section>
   );
 }
@@ -315,7 +314,7 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
   const selected = useMemo(() => unitId ? [unitId] : [], [unitId]);
 
   return (
-    <main className="comparison-scroll">
+    <main className={`comparison-scroll${a && b ? "" : " comparison-pick"}`}>
       <section className="comparison-summary">
         <h2>{unitId ? unitName(unitId, q.unitType, geo) : "Zona entre periodos"}</h2>
         {!unitId && <Notice>Elija una zona para comparar entre periodos.</Notice>}
@@ -328,8 +327,8 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
           {[q.periodA, q.periodB].map((key, i) => {
             const period = q.periods.find((p) => p.period_id === q.periodId(key));
             const row = i === 0 ? a : b;
-            return <article className="comparison-card" key={i} style={{ borderColor: COMPARISON_COLORS[i] }}>
-              <strong>{LETTERS[i]} · {keyLabel(key)}</strong>
+            return <article className="comparison-card" key={i}>
+              <strong><span className="comparison-tag" style={{ background: COMPARISON_COLORS[i] }}>{LETTERS[i]}</span> {keyLabel(key)}</strong>
               <p>{period ? sourceDescription(period) : "Sin fuente publicada para este periodo"}</p>
               {row && <b>{fmtCount(row.observed.events)}{row.observed.events !== null && (q.unitType === "cell" ? " eventos asignados a la celda" : " atropellos registrados")}</b>}
             </article>;
@@ -365,10 +364,10 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
       </div>
       <ComparisonMapKey bands={bands} synchronized />
       {comparison && <>
-        <ComparisonBars title="Índice estimado · escala común de 0 a 100" max={100}
+        <ComparisonBars title="Índice estimado, escala común de 0 a 100" max={100}
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.risk_index }))}
           format={fmtIndex} />
-        {observedComparable && <ComparisonBars title="Atropellos registrados · misma cobertura"
+        {observedComparable && <ComparisonBars metric="observed" title="Atropellos registrados, misma cobertura"
           rows={comparison.items.map(({ result }) => ({ label: periodLabel(result.period), value: result.observed.events }))}
           max={Math.max(a.observed.events ?? 0, b.observed.events ?? 0)} format={fmtCount} />}
         {unitId && <div className="comparison-cards comparison-series">
@@ -383,7 +382,7 @@ function TemporalView({ units, districts, bands }: { units: UnitCollection; dist
 
 function ComparisonMapKey({ bands, synchronized = false }: { bands: ClassBand[]; synchronized?: boolean }) {
   return <div className="comparison-map-key" aria-label="Leyenda de comparación">
-    <span>{synchronized ? "Mapas sincronizados · " : ""}Índice estimado</span>
+    <span>{synchronized ? "Mapas sincronizados, " : ""}Índice estimado</span>
     {bands.map((band) => (
       <span key={band.min} title={LEVEL_LABEL[band.level]}>
         <i className="swatch" style={{ background: band.color }} /> {band.min}–{band.max < 100 ? band.max - 1 : 100}
@@ -414,7 +413,7 @@ function AnnualSeries({ unitId, cut, highlights }: { unitId: string; cut: Period
   return (
     <section>
       <h3>Serie anual del índice</h3>
-      <p className="muted small">{DAY_LABEL[cut.dayType]} · {BANDS[cut.band]}</p>
+      <p className="muted small">{DAY_LABEL[cut.dayType]}, {BANDS[cut.band]}</p>
       {data.error && <Notice tone="warn">Serie anual no disponible.</Notice>}
       {data.loading && <p>Cargando serie…</p>}
       {items && <svg viewBox="0 0 550 132" className="series" role="img" aria-label="Índice anual de 0 a 100, con los periodos elegidos resaltados">
@@ -463,7 +462,7 @@ function LevelTag({ result, bands }: { result: RiskResult; bands: ClassBand[] })
 
 const toMap = (rows: RiskResult[] | undefined, id: string | null) => new Map((rows ?? []).filter((r) => r.period.period_id === id).map((r) => [r.unit.unit_id, r]));
 const signed = (v: number, digits = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmtValue(Math.abs(v), digits)}`;
-const keyLabel = (key: PeriodKey) => `${key.year} · ${DAY_LABEL[key.dayType].toLowerCase()} · ${BANDS[key.band]}`;
+const keyLabel = (key: PeriodKey) => `${key.year}, ${DAY_LABEL[key.dayType].toLowerCase()}, ${BANDS[key.band]}`;
 const displayName = (r: RiskResult) =>
   r.unit.unit_type === "cell" ? `Celda ${r.unit.unit_id}, ${r.unit.district_name}` : r.unit.display_name;
 

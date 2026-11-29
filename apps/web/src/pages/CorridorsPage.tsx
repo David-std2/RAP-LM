@@ -114,6 +114,7 @@ export function CorridorsPage({ districts, meta, bands, district, onDistrict, on
         </div>
         <Disclosure
           summary="Cómo se calcula la tasa"
+          defaultOpen
           items={[
             ["Tasa ajustada", <>Se suman {fmtValue(PRIOR_KM, 1)} km con la tasa media de Lima a cada calle, para que un tramo corto con pocos atropellos no quede con una tasa desproporcionada.</>],
             ["Cruces", "Un atropello en un cruce reparte medio evento a cada calle."],
@@ -143,11 +144,11 @@ export function CorridorsPage({ districts, meta, bands, district, onDistrict, on
         <div className="map-scope">Provincia de Lima, 43 distritos</div>
       </main>
 
-      <aside className="zone-panel" aria-label="Detalle de vías críticas">
+      <aside className={`zone-panel corridor-panel${selected ? " has-selection" : ""}`} aria-label="Detalle de vías críticas">
           <section className="card corridor-ranking">
             <header>
               <h3>Calles con mayor tasa <InfoTip text="Atropellos registrados por kilómetro de calle, con una tasa ajustada para que los tramos muy cortos no dominen el ranking." align="right" /></h3>
-              <span className="card-sub">{features.length} tramos · máximo {limit}</span>
+              <span className="card-sub">{features.length} tramos (máximo {limit})</span>
             </header>
             {!data.loading && !data.error && features.length === 0 && <Notice>No hay tramos para estos filtros.</Notice>}
             <div className="corridor-ranking-scroll" tabIndex={0} aria-label="Ranking de vías">
@@ -236,12 +237,13 @@ function CorridorDetail({ c, bands, onBack, onCompare }: { c: CorridorProps; ban
             <span className="kpi-foot"><span className="swatch" style={{ background: riskColor ?? undefined }} /> índice medio de sus celdas</span>
           </div>
         </div>
+        <div className="zone-actions"><button className="btn" type="button" onClick={onCompare}>Comparar esta vía</button></div>
       </section>
       <section className="card">
-        <button className="btn primary" type="button" onClick={onCompare}>Comparar esta vía</button>
-        <h3>Subtipos asignados a la vía</h3>
+        <Disclosure summary="Subtipos asignados a la vía" defaultOpen>
         <p className="card-note">{HISTORY}. Porcentaje sobre {fmtCount(c.events)} eventos asignados.</p>
         {c.by_type ? <SubtypeBars counts={c.by_type} total={c.events} /> : <p className="muted small">Sin desglose en el artefacto publicado.</p>}
+        </Disclosure>
       </section>
       <section className="card">
         <header><h3>Atropellos asignados por año</h3></header>
@@ -344,7 +346,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
       onEachFeature: (f, lyr) => {
         const p = f.properties as CorridorProps;
         const label = document.createElement("span");
-        label.textContent = `${p.street} · ${p.district_name}`;
+        label.textContent = `${p.street}, ${p.district_name}`;
         lyr.bindTooltip(label, { sticky: true });
         lyr.on("click", () => select.current?.(p.corridor_id));
       },

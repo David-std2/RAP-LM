@@ -57,9 +57,9 @@ export function InfoTip({ text, label = "Más información" }: { text: ReactNode
  * Secondary information behind a labelled control (progressive disclosure): a short
  * summary line, then terms with their explanation instead of a block of prose.
  */
-export function Disclosure({ summary, items, children, className = "" }: { summary: string; items?: [ReactNode, ReactNode][]; children?: ReactNode; className?: string }) {
+export function Disclosure({ summary, items, children, className = "", defaultOpen = false }: { defaultOpen?: boolean; summary: string; items?: [ReactNode, ReactNode][]; children?: ReactNode; className?: string }) {
   return (
-    <details className={`disclosure ${className}`}>
+    <details open={defaultOpen} className={`disclosure ${className}`}>
       <summary>{summary}</summary>
       <div className="disclosure-body">
         {items && (
