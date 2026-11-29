@@ -26,14 +26,10 @@ from ml.fused.indicators import exposure_lambda, fatal_share
 from ml.fused.tensors import load_dataset
 from ml.fused.train import year_mask
 from pipelines.fusion.events import SOURCE_FAMILIES, SUBPERIODS, TIME_BANDS, days_of_type
+from pipelines.fusion.events import fused_period_id as period_id
 
 FAMILY_SOURCE = {"cenacom": "mininter_cenacom", "onsv": "onsv_georeferenced_crashes"}
 DAY_LABEL = {"weekday": "weekday", "weekend": "weekend"}
-
-
-def period_id(year: int, day_type: str, band: int) -> str:
-    start, end = TIME_BANDS[band]
-    return f"{year}-{'wd' if day_type == 'weekday' else 'we'}-{start:02d}{end:02d}"
 
 
 def percentile_index(values: np.ndarray, reference: np.ndarray) -> np.ndarray:

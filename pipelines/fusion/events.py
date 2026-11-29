@@ -65,6 +65,18 @@ EXCLUDED_COHORTS = {
 }
 
 
+SUBTYPES = {"atropello", "atropello_fuga", "choque_y_atropello", "otro"}
+
+
+def subtype(value: str | None) -> str:
+    return value if value in SUBTYPES else "sin_clasificar"
+
+
+def fused_period_id(year: int, day_type: str, band: int) -> str:
+    start, end = TIME_BANDS[band]
+    return f"{year}-{'wd' if day_type == 'weekday' else 'we'}-{start:02d}{end:02d}"
+
+
 def coverage_fraction(family: str, year: int, day_type: str) -> float:
     """Share of the year's days of ``day_type`` observed by ``family`` (0..1)."""
     window = COVERAGE.get(family, {}).get(year)

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { api } from "./api/client";
-import type { Meta, UnitCollection } from "./api/types";
+import type { CorridorProps, Meta, UnitCollection } from "./api/types";
 import { useApi } from "./api/useApi";
 import { Notice } from "./components/Controls";
 import { BANDS, DAY_LABEL, fmtNumber } from "./lib/format";
@@ -71,7 +71,8 @@ function Booting() {
 
 function Shell({ meta, cells, districts }: { meta: Meta; cells: UnitCollection; districts: UnitCollection }) {
   const [view, setView] = useState<View>("map");
-  const [corridorDistrict, setCorridorDistrict] = useState<string | null>(null);
+  const [corridorDistrict, setCorridorDistrict] = useState("");
+  const [corridorForComparison, setCorridorForComparison] = useState<CorridorProps | null>(null);
   const q = useQuery();
   const bands = useMemo(() => classBands(meta.legend), [meta.legend]);
   // Task views first; documentation is a separate, quieter group (information architecture).
@@ -139,7 +140,7 @@ function Shell({ meta, cells, districts }: { meta: Meta; cells: UnitCollection; 
             }}
           />
         )}
-        {view === "compare" && <ComparePage units={cells} districts={districts} legend={meta.legend} />}
+        {view === "compare" && <ComparePage units={cells} districts={districts} meta={meta} corridor={corridorForComparison} />}
         {view === "analysis" && (
           <AnalysisPage
             units={cells}
@@ -152,7 +153,14 @@ function Shell({ meta, cells, districts }: { meta: Meta; cells: UnitCollection; 
             }}
           />
         )}
-        {view === "corridors" && <CorridorsPage districts={districts} meta={meta} bands={bands} initialDistrict={corridorDistrict} />}
+        {view === "corridors" && <CorridorsPage districts={districts} meta={meta} bands={bands}
+          district={corridorDistrict} onDistrict={setCorridorDistrict}
+          onCompare={(corridor) => {
+            setCorridorForComparison(corridor);
+            q.setCompareMode("corridors");
+            setView("compare");
+          }}
+        />}
         {view === "forecast" && <ForecastPage units={cells} districts={districts} legend={meta.legend} />}
         {view === "model" && <ModelPage />}
         {view === "method" && <MethodologyPage />}
@@ -162,12 +170,12 @@ function Shell({ meta, cells, districts }: { meta: Meta; cells: UnitCollection; 
         <span>
           Zona: <b>{q.selectedUnitId ?? "ninguna"}</b>
         </span>
-        <span>
+        {(view === "map" || view === "analysis") && <span>
           Periodo:{" "}
           <b>
             {q.active.year}, {DAY_LABEL[q.active.dayType].toLowerCase()}, {BANDS[q.active.band]}
           </b>
-        </span>
+        </span>}
         <span>
           Malla: <b>1 km, {fmtNumber(cells.features.length)} celdas, {districts.features.length} distritos</b>
         </span>

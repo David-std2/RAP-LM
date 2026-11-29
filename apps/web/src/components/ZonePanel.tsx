@@ -10,10 +10,12 @@ import { api } from "../api/client";
 import type { CorridorCollection, Explanation, RiskResult } from "../api/types";
 import { useApi } from "../api/useApi";
 import { BANDS, DAY_LABEL, fmtCount, fmtIndex, fmtValue, PARTITION_LABEL, periodLabel, SOURCE_LABEL } from "../lib/format";
+import { CENACOM, FAMILY_LABEL, rankedCounts, SEVERITY_LABEL, sourceDescription, TYPE_LABEL } from "../lib/records";
 import { colorFor, inkOn, LEVEL_LABEL, type ClassBand } from "../lib/levels";
 import { useQuery } from "../state/QueryContext";
 import { DivergingBars, LineChart, YearSeriesChart } from "./charts";
 import { Disclosure, InfoTip, Notice } from "./Controls";
+import { SubtypeBars } from "./RecordBreakdown";
 
 export const GROUP_LABEL: Record<string, string> = {
   occurrence: "Ocurrencia",
@@ -51,11 +53,12 @@ export const VARIABLE_LABEL: Record<string, string> = {
   collector_km: "Vías colectoras",
 };
 
-const SEVERITY_LABEL = { fatal: "Con fallecido", nonfatal: "Con lesionados", material_only: "Solo daños", unknown: "Sin dato" };
-const TYPE_LABEL = { atropello: "Atropello", atropello_fuga: "Atropello y fuga", choque_y_atropello: "Choque y atropello", otro: "Otro con peatón" };
-
 interface Props {
   result: RiskResult | null;
+  mapReference?: string | null;
+  mapReferenceIsStreet?: boolean;
+  mapReferenceIsHeat?: boolean;
+  pointDistrict?: string | null;
   bands: ClassBand[];
   onClose: () => void;
   onCompareZones: () => void;
@@ -65,7 +68,7 @@ interface Props {
   periodResults?: RiskResult[];
 }
 
-export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults }: Props) {
+export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults, mapReference, mapReferenceIsStreet, mapReferenceIsHeat, pointDistrict }: Props) {
   const q = useQuery();
   const unitId = q.selectedUnitId;
   const year = q.active.year;
@@ -105,24 +108,28 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             <h2>{result ? (result.unit.unit_type === "cell" ? `Celda ${result.unit.unit_id}` : result.unit.display_name) : unitId}</h2>
             {result && (
               <p className="muted">
-                {result.unit.unit_type === "cell" ? `${result.unit.district_name}, UBIGEO ${result.unit.district_id}, 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
+                {result.unit.unit_type === "cell" ? `Distrito principal: ${result.unit.district_name}, UBIGEO ${result.unit.district_id}, 1 km²` : `Distrito, UBIGEO ${result.unit.district_id}`}
               </p>
             )}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar panel">
-            ×
+            <span className="close-icon" aria-hidden="true" />
           </button>
         </div>
         {result && (
           <dl className="zone-meta">
             <dt>Periodo</dt><dd>{periodLabel(result.period)}</dd>
             <dt>Partición</dt><dd>{PARTITION_LABEL[result.period.partition] ?? result.period.partition}</dd>
-            <dt>Fuente</dt><dd>{result.period.observing_sources.map((s) => SOURCE_LABEL[s] ?? s).join(", ")}</dd>
+            <dt>Fuente</dt><dd>{sourceDescription(result.period)}</dd>
+            {mapReference && <><dt>{mapReferenceIsStreet ? "Vía cercana al punto seleccionado" : "Coordenadas del punto seleccionado"}</dt><dd>{mapReference}</dd></>}
+            {pointDistrict && <><dt>Distrito en el punto</dt><dd>{pointDistrict}</dd></>}
           </dl>
         )}
+        {mapReference && mapReferenceIsHeat && <p className="card-note">La referencia corresponde al punto marcado. Los atropellos que se muestran abajo corresponden a su celda.</p>}
       </section>
 
       {result && <RiskCard result={result} bands={bands} />}
+      {result && <RecordCard key={`${result.run_id}|${result.unit.unit_type}|${unitId}|${result.period.period_id}`} result={result} />}
 
       <section className="card">
         <header>
@@ -180,7 +187,6 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
         </table>
       </section>
 
-      {result && <RecordCard result={result} />}
 
       {explanation.data && (
         <section className="card">
@@ -358,40 +364,92 @@ export const FACTOR_LABEL = {
 };
 const SERVICE_LABEL = { publico: "Público", particular: "Particular", carga: "Carga", no_identificado: "No identificado" };
 
+const PAGE_SIZE = 10;
+const PRECISION: Record<string, string> = {
+  point: "Punto registrado", intersection: "Cruce identificado", street: "Vía identificada, cuadra sin confirmar",
+  district: "Solo distrito",
+};
+
 function RecordCard({ result }: { result: RiskResult }) {
   const b = result.breakdown;
-  const total = result.observed.events ?? 0;
+  const total = result.observed.events;
+  const isCell = result.unit.unit_type === "cell";
+  const [offset, setOffset] = useState<number | null>(null);
+  const summary = useApi((signal) => api.observedCases(
+    result.unit.unit_type, result.unit.unit_id, result.period.period_id, 0, 0, signal,
+  ), []);
+  const page = useApi((signal) => api.observedCases(
+    result.unit.unit_type, result.unit.unit_id, result.period.period_id, PAGE_SIZE, offset ?? 0, signal,
+  ), [offset], offset !== null);
+  const details = summary.data?.run_id === result.run_id ? summary.data : null;
+  const cases = page.data?.run_id === result.run_id && !page.loading ? page.data.cases : [];
+  const counts = details?.by_type ?? b?.type;
+  const legacy = !details?.by_type;
   return (
     <section className="card">
       <header>
         <div>
-          <h3>Registro histórico del periodo <InfoTip text="Conteos anotados por las fuentes para esta zona y periodo. Sirven de referencia; no son la estimación de riesgo." /></h3>
-          <p className="card-sub">Conteos de las fuentes, no el riesgo estimado</p>
+          <h3>Atropellos registrados</h3>
+          <p className="card-sub">{periodLabel(result.period)}</p>
         </div>
-        <span className="kpi-value" style={{ fontSize: 20 }}>{fmtCount(total)}</span>
+        <span className="kpi-value">{fmtCount(total)}</span>
       </header>
-      {b ? (
+      <p className="card-note">{sourceDescription(result.period)}. {isCell
+        ? "Conteo asignado a la celda. Una vía o un cruce puede contribuir a varias celdas."
+        : "Conteo distrital. Incluye casos ubicados únicamente por distrito."}</p>
+      {isCell && result.period.year >= 2011 && result.period.year <= 2014
+        && result.period.observing_sources.includes(CENACOM) && (
+        <p className="card-note">En estos años, CENACOM identifica el distrito de la comisaría. Consulte el registro distrital.</p>
+      )}
+      {counts && total !== null ? (
         <>
-          <div className="grid cols-2" style={{ gap: 10 }}>
-            <Breakdown title="Subtipo" data={b.type} labels={TYPE_LABEL} color="var(--chart-2)" hideZero />
-            <Breakdown title="Severidad" data={b.severity} labels={SEVERITY_LABEL} color="#bf3a2e" hideZero />
-            {b.vehicle && <Breakdown title="Vehículo" data={b.vehicle} labels={VEHICLE_LABEL} color="var(--chart-3)" hideZero />}
-            {b.service && <Breakdown title="Servicio" data={b.service} labels={SERVICE_LABEL} color="var(--chart-1)" hideZero />}
-          </div>
-          {b.factor && total > 0 && (
-            <div>
-              <Breakdown title="Factores anotados por la policía (no entran a la red)" data={b.factor} labels={FACTOR_LABEL} color="#5b6472" hideZero />
-            </div>
+          <p className="field-label">Subtipos más frecuentes</p>
+          {total > 0 && <p className="muted small">Base del desglose: {fmtCount(total)} {total === 1 ? "atropello asignado" : "atropellos asignados"}.</p>}
+          <SubtypeBars counts={counts} total={total} limit={3} legacy={legacy} />
+          {rankedCounts(counts).length > 3 && (
+            <Disclosure summary="Ver desglose completo"><SubtypeBars counts={counts} total={total} legacy={legacy} /></Disclosure>
           )}
         </>
-      ) : (
-        <p className="muted small">Desglose no disponible para esta corrida.</p>
+      ) : <p className="card-note">Desglose de subtipos sin datos para este corte.</p>}
+      {b && total !== null && total > 0 && (
+        <Disclosure className="record-extra" summary="Severidad, vehículos, servicio y factores">
+          <Breakdown title="Severidad" data={b.severity} labels={SEVERITY_LABEL} color="#bf3a2e" hideZero />
+          {b.vehicle && <Breakdown title="Vehículo (participaciones asignadas)" data={b.vehicle} labels={VEHICLE_LABEL} color="var(--chart-3)" hideZero />}
+          {b.service && <Breakdown title="Servicio (participaciones asignadas)" data={b.service} labels={SERVICE_LABEL} color="var(--chart-1)" hideZero />}
+          {b.factor && <Breakdown title="Factores registrados (un caso puede tener varios)" data={b.factor} labels={FACTOR_LABEL} color="#5b6472" hideZero />}
+          <dl className="kv compact">
+            {result.observed.pedestrians_injured !== null && <><dt>Peatones lesionados</dt><dd>{fmtCount(result.observed.pedestrians_injured)}</dd></>}
+            {result.observed.pedestrians_deceased !== null && <><dt>Peatones fallecidos</dt><dd>{fmtCount(result.observed.pedestrians_deceased)}</dd></>}
+          </dl>
+        </Disclosure>
       )}
-      <dl className="kv compact">
-        <dt>Peatones lesionados</dt><dd>{fmtCount(result.observed.pedestrians_injured)}</dd>
-        <dt>Peatones fallecidos</dt><dd>{fmtCount(result.observed.pedestrians_deceased)}</dd>
-        <dt>Fuente</dt><dd>{result.period.observing_sources.map((s) => SOURCE_LABEL[s] ?? s).join(", ") || "sin fuente en este año"}</dd>
-      </dl>
+      {(details?.total_cases ?? 0) > 0 && (
+        <button className="btn" type="button" aria-expanded={offset !== null} onClick={() => setOffset(offset === null ? 0 : null)}>
+          {offset === null ? (isCell ? "Ver registros ubicables" : "Ver registros del distrito") : "Ocultar registros"}
+        </button>
+      )}
+      {(details?.status === "unpublished" || summary.error) && <p className="card-note">Detalle de registros individuales no disponible.</p>}
+      {offset !== null && (
+        <div aria-live="polite">
+          {page.loading && <p>Cargando registros…</p>}
+          {page.error && <Notice tone="error">No se pudo cargar esta página de registros.</Notice>}
+          <ul className="case-list">
+            {cases.map((row, i) => (
+              <li key={offset + i}>
+                <strong>{TYPE_LABEL[row.type] ?? row.type}, {row.severity === "fatal_incident" ? "Siniestro con fallecido" : SEVERITY_LABEL[row.severity] ?? "Severidad sin clasificar"}</strong>
+                <span className="muted">{PRECISION[row.precision] ?? "Precisión sin dato"}{row.location_basis === "station_proxy" ? " de la comisaría" : ""}</span>
+                {row.streets.length > 0 && <span>{row.streets.join(" con ")}</span>}
+                <span className="muted">{FAMILY_LABEL[row.family] ?? row.family}{isCell && row.weight !== 1 && `, aporte a la celda: ${fmtValue(row.weight, 3)}`}</span>
+              </li>
+            ))}
+          </ul>
+          {(details?.total_cases ?? 0) > PAGE_SIZE && <div className="case-pages">
+            <button className="btn" type="button" disabled={offset === 0 || page.loading} onClick={() => setOffset(offset - PAGE_SIZE)}>Anterior</button>
+            <span>Página {offset / PAGE_SIZE + 1}</span>
+            <button className="btn" type="button" disabled={offset + PAGE_SIZE >= (details?.total_cases ?? 0) || page.loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Siguiente</button>
+          </div>}
+        </div>
+      )}
     </section>
   );
 }
@@ -404,7 +462,7 @@ function Breakdown<K extends string>({ title, data, labels, color, hideZero = fa
       <p className="field-label">{title}</p>
       {entries.map(([k, v]) => (
         <div key={k} className="bar-row" style={{ gridTemplateColumns: "96px 1fr 34px" }}>
-          <span className="small">{labels[k]}</span>
+          <span className="small">{labels[k] ?? k}</span>
           <span className="bar-track">
             <span className="bar-fill" style={{ left: 0, width: `${(v / max) * 100}%`, background: color }} />
           </span>

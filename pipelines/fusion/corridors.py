@@ -33,7 +33,7 @@ from pathlib import Path
 
 from shapely.geometry import Point, mapping
 
-from pipelines.fusion.events import SUBPERIODS, TIME_BANDS
+from pipelines.fusion.events import SUBPERIODS, TIME_BANDS, subtype
 from pipelines.fusion.geocode import DistrictStreetIndex
 from pipelines.fusion.streets import read_streets
 from pipelines.spatial.grid import TO_ANALYSIS, load_districts, to_public
@@ -57,6 +57,8 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
             "events": 0.0,
             "by_family": defaultdict(float),
             "by_year": defaultdict(float),
+            "by_type": defaultdict(float),
+            "by_cut": defaultdict(lambda: defaultdict(lambda: defaultdict(float))),
             "by_subperiod": [0.0] * len(SUBPERIODS),
             "by_vehicle": defaultdict(float),
             "by_factor": defaultdict(float),
@@ -66,11 +68,15 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
         }
     )
     assigned = unassigned = 0
+    located_years: set[str] = set()
     with (dataset / "events.csv").open(encoding="utf-8") as f:
         for e in csv.DictReader(f):
             ubigeo = e["district_ubigeo"]
             idx = index[ubigeo]
             targets: list[tuple[str, float, str]] = []
+            if e.get("location_basis") == "station_proxy":
+                unassigned += 1
+                continue
             if e["precision"] == "street" and e["matched_streets"]:
                 targets = [(e["matched_streets"], 1.0, "street")]
             elif e["precision"] == "intersection" and e["matched_streets"]:
@@ -81,6 +87,8 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
                 best = min(idx.streets.items(), key=lambda kv: kv[1].distance(p), default=None)
                 if best and best[1].distance(p) <= SNAP_M:
                     targets = [(best[0], 1.0, "point")]
+            if e["precision"] in ("street", "intersection", "point"):
+                located_years.add(e["year"])
             if not targets:
                 unassigned += 1
                 continue
@@ -92,6 +100,10 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
                 a["by_family"][e["family"]] += w
                 a["by_year"][e["year"]] += w
                 a["by_subperiod"][k] += w
+                kind = subtype(e.get("collision_type"))
+                cut = f"{e['year']}|{e['day_type']}|{e['band']}"
+                a["by_type"][kind] += w
+                a["by_cut"][cut][e["family"]][kind] += w
                 for vehicle, share in json.loads(e.get("vehicles") or "{}").items():
                     a["by_vehicle"][vehicle] += w * share
                 for factor in [f for f in (e.get("factors") or "").split("|") if f]:
@@ -128,6 +140,8 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
                     "by_subperiod": [round(v, 2) for v in a["by_subperiod"]],
                     "by_vehicle": {k: round(v, 2) for k, v in sorted(a["by_vehicle"].items())},
                     "by_factor": {k: round(v, 2) for k, v in sorted(a["by_factor"].items())},
+                    "by_type": dict(a["by_type"]),
+                    "by_cut": dict(a["by_cut"]),
                     "injured": round(a["injured"], 1),
                     "deceased": round(a["deceased"], 1),
                     "located_via": {k: round(v, 2) for k, v in a["via"].items()},
@@ -154,9 +168,12 @@ def build(dataset: Path, harmonized: Path, boundary: Path, results: Path | None)
         "total_length_km": round(total_km, 1),
         "snap_m": SNAP_M,
         "concentration": {
-            f"{int(s * 100)}%_length": next(share for (length, share) in curve if length >= s)
+            f"{int(s * 100)}%_length": next(
+                (share for length, share in curve if length >= s), 0.0
+            )
             for s in (0.05, 0.10, 0.20)
         },
+        "located_years": sorted(located_years),
         "bands": [f"{a}-{b}" for a, b in TIME_BANDS],
     }
     return {"type": "FeatureCollection", "summary": summary, "features": features}

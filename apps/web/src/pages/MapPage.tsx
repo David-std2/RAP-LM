@@ -3,10 +3,11 @@
 // subset are drawn faded, units without result are hatched (HU-21). The area
 // outside the 43 districts is dimmed so the scope is unambiguous (RG-01).
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { LatLng } from "leaflet";
 
 import { api } from "../api/client";
-import type { Legend as LegendDto, RiskLevel, RiskResult, UnitCollection } from "../api/types";
+import type { Legend as LegendDto, MapReference, RiskLevel, RiskResult, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
 import { Disclosure, FilterChips, Notice, OptionList, PeriodPicker, SearchSelect, Segmented } from "../components/Controls";
 import { HeatMap } from "../components/HeatMap";
@@ -23,9 +24,8 @@ type MapView = "cells" | "districts" | "heat";
 const DENSITY_RAMP = ["#F6DFC4", "#EDB97F", "#D9822B", "#A8561A", "#6B3410"];
 const HOT_RAMP = { 0: "#493BC5", 0.2: "#344BE3", 0.35: "#10C8F0", 0.5: "#17E653", 0.65: "#F5ED21", 0.76: "#FF8C12", 0.88: "#F02010", 1: "#B91008" };
 const INFLUENCE_RAMP = ["#A3DED8", "#65C9C0", "#27A99D", "#087D74", "#064C45"];
-const HEAT_GRADIENT: Record<MapLayer, Record<number, string>> = {
+const HEAT_GRADIENT: Record<Exclude<MapLayer, "record">, Record<number, string>> = {
   risk: HOT_RAMP,
-  record: HOT_RAMP,
   influence: { 0: "#E6F6F4", 0.2: INFLUENCE_RAMP[0], 0.4: INFLUENCE_RAMP[1], 0.6: INFLUENCE_RAMP[2], 0.8: INFLUENCE_RAMP[3], 1: INFLUENCE_RAMP[4] },
 };
 
@@ -51,10 +51,28 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
   const q = useQuery();
   const bands = useMemo(() => classBands(legend), [legend]);
   const periodId = q.periodId(q.active);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ id: string; lat?: number; lng?: number } | null>(null);
+  const [pin, setPin] = useState<{ id: string; lat: number; lng: number } | null>(null);
+  const coordinate = pin?.id === q.selectedUnitId ? pin : null;
+  const cursor = hover?.lat !== undefined && hover.lng !== undefined ? { lat: hover.lat, lng: hover.lng } : null;
+  const selection = useMemo(() => q.selectedUnitId ? [q.selectedUnitId] : [], [q.selectedUnitId]);
+  const samePoint = !!coordinate && cursor?.lat === coordinate.lat && cursor?.lng === coordinate.lng;
+  const pinnedRef = useMapReference(coordinate, periodId, 0);
+  const hoverReference = useMapReference(samePoint ? null : cursor, periodId, 400);
+  const hoveredRef = samePoint ? pinnedRef : hoverReference;
+  const point = (id: string, loc: LatLng) => ({ id, lat: +loc.lat.toFixed(5), lng: +loc.lng.toFixed(5) });
+  const hoverUnit = (id: string | null, loc: LatLng | null) =>
+    setHover(id ? (loc ? point(id, loc) : { id }) : null);
   const [search, setSearch] = useState("");
+  const [searchError, setSearchError] = useState("");
   const [layer, setLayer] = useState<MapLayer>("risk");
   const [heat, setHeat] = useState(false);
+  const heatLayer = layer === "influence" ? "influence" : "risk";
+  const changeLayer = (next: MapLayer) => {
+    if (next === "record") setHeat(false);
+    setLayer(next);
+  };
+  const [heatContours, setHeatContours] = useState(true);
   const view: MapView = heat ? "heat" : q.unitType === "cell" ? "cells" : "districts";
   const changeView = (v: MapView) => {
     setHeat(v === "heat");
@@ -112,28 +130,29 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     () => new Map([...influence.entries()].sort((a, b) => b[1] - a[1]).map(([u], i) => [u, i + 1] as [string, number])),
     [influence],
   );
-  const maxDensity = useMemo(
-    () => Math.max(...(risk.data?.data ?? []).map((r) => (r.observed.events ?? 0) / Math.max(r.unit.area_km2, 0.1)), 0.0001),
-    [risk.data],
-  );
   const heatWeight = useCallback(
     (id: string): number => {
       if (layer === "influence") return influence.get(id) ?? 0;
       const r = results.get(id);
       if (!r) return 0;
-      if (layer === "record") return Math.sqrt(((r.observed.events ?? 0) / Math.max(r.unit.area_km2, 0.1)) / maxDensity);
       return r.risk_index === null ? 0 : r.risk_index / 100;
     },
-    [layer, results, influence, maxDensity],
+    [layer, results, influence],
   );
   // With the Grad-CAM layer the grid is drawn in the district view too: a click
   // on a cell then selects its district, which keeps the district explanation.
+  const geometryById = useMemo(() => new Map([...units.features, ...districts.features]
+    .map(({ properties }) => [properties.unit_id, properties])), [units, districts]);
   const cellDistrict = useMemo(
     () => new Map(units.features.map((f) => [f.properties.unit_id, f.properties.district_id])),
     [units],
   );
   const selectUnit = useCallback(
-    (id: string) => q.select(q.unitType === "district" && layer === "influence" ? (cellDistrict.get(id) ?? id) : id),
+    (id: string, loc?: LatLng) => {
+      const selection = q.unitType === "district" && layer === "influence" ? (cellDistrict.get(id) ?? id) : id;
+      setPin(loc ? point(selection, loc) : null);
+      q.select(selection);
+    },
     [q, layer, cellDistrict],
   );
   const colorize = useCallback(
@@ -152,23 +171,37 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     [layer, results, densityCuts, influence],
   );
   const counts = risk.data?.counts;
-  const hovered = hover ? results.get(hover) : undefined;
+  const hoverResult = hover ? results.get(hover.id) : undefined;
+  const hovered = hoverResult?.period.period_id === periodId ? hoverResult : undefined;
+  const hoverUnitInfo = hover ? geometryById.get(hover.id) : undefined;
   const districtOptions = useMemo(
     () => districts.features.map((f) => ({ id: f.properties.unit_id, name: f.properties.display_name })).sort((a, b) => a.name.localeCompare(b.name, "es")),
     [districts],
   );
 
+  const searchKey = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toUpperCase();
+  const searchTerm = searchKey(search);
+  const cellSuggestions = /^F[0-9]/.test(searchTerm)
+    ? units.features.map((f) => f.properties.unit_id).filter((id) => id.startsWith(searchTerm)).slice(0, 20)
+    : [];
+
   function onSearch(e: React.FormEvent) {
     e.preventDefault();
-    const term = search.trim().toUpperCase();
-    if (!term) return;
-    const cell = units.features.find((f) => f.properties.unit_id.toUpperCase() === term);
-    const district = districtOptions.find((d) => d.name.toUpperCase().includes(term));
+    if (!searchTerm) return;
+    const cell = units.features.find((f) => f.properties.unit_id === searchTerm);
+    const matches = districtOptions.filter((d) => searchKey(d.name).includes(searchTerm));
+    const district = matches.find((d) => searchKey(d.name) === searchTerm) ?? (matches.length === 1 ? matches[0] : null);
+    if (!cell && !district) {
+      setSearchError(matches.length > 1 ? "Elige un distrito de la lista." : "No se encontró ese distrito o celda.");
+      return;
+    }
+    setSearchError("");
+    setPin(null);
     if (cell) {
       if (q.unitType !== "cell") q.setUnitType("cell");
       q.select(cell.properties.unit_id);
     } else if (district) {
-      if (q.unitType !== "district") q.setUnitType("district");
+      changeView("districts");
       q.select(district.id);
     }
   }
@@ -182,9 +215,16 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
         <form className="search-row" onSubmit={onSearch} role="search">
           <label htmlFor="unit-search" className="field-label">Ir a una zona</label>
           <div className="search-inline">
-            <input id="unit-search" className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Distrito o celda, ej. Miraflores" />
+            <input id="unit-search" className="input" list="unit-search-options" value={search}
+              onChange={(e) => { setSearch(e.target.value); setSearchError(""); }}
+              placeholder="Distrito o código de celda" autoComplete="off" />
+            <datalist id="unit-search-options">
+              {districtOptions.map((d) => <option key={d.id} value={d.name} />)}
+              {cellSuggestions.map((id) => <option key={id} value={id} />)}
+            </datalist>
             <button type="submit" className="btn">Ir</button>
           </div>
+          {searchError && <p role="status" className="muted small">{searchError}</p>}
         </form>
         <h3 className="rail-group">Qué ver</h3>
         <Segmented<MapView>
@@ -193,16 +233,16 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
           options={[
             { value: "cells", label: "Malla 1 km" },
             { value: "districts", label: "Distritos" },
-            { value: "heat", label: "Calor" },
+            ...(layer === "record" ? [] : [{ value: "heat", label: "Calor" } as const]),
           ]}
           onChange={changeView}
-          hint="Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua; pase el cursor por cualquier punto."
+          hint="Los atropellos registrados se muestran por celda o distrito. Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua. Haz clic para fijar una referencia del lugar y consultar los registros de su celda."
         />
         <OptionList<MapLayer>
           label="Qué mostrar"
           hint="Riesgo estimado: índice de 0 a 100 calculado por la red para el periodo. Atropellos registrados: lo que anotaron las fuentes, sin modelo. Grad-CAM: qué celdas usó la red para estimar la zona elegida."
           value={layer}
-          onChange={setLayer}
+          onChange={changeLayer}
           options={[
             { value: "risk", label: "Riesgo estimado", description: "Índice de la red CNN-RNN para el periodo" },
             { value: "record", label: "Atropellos registrados", description: "Densidad observada en las fuentes" },
@@ -264,11 +304,13 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             cells={units}
             scope={districts}
             weight={heatWeight}
-            gradient={HEAT_GRADIENT[layer]}
+            gradient={HEAT_GRADIENT[heatLayer]}
             version={`${layer}|${periodId}|${q.selectedUnitId}|${risk.data ? "1" : "0"}|${explanation.data ? "1" : "0"}`}
             selected={q.selectedUnitId}
-            onSelect={(id) => q.select(id)}
-            onHover={setHover}
+            point={coordinate}
+            showRiskContours={layer === "risk" && heatContours}
+            onSelect={selectUnit}
+            onHover={hoverUnit}
           />
         ) : (
           <RiskMap
@@ -280,19 +322,22 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             bands={bands}
             visible={filtersOn && layer === "risk" ? visible : null}
             colorize={layer === "risk" ? undefined : colorize}
-            selected={q.selectedUnitId ? [q.selectedUnitId] : []}
+            selected={selection}
             focus={q.selectedUnitId}
             onSelect={selectUnit}
-            onHover={(id) => setHover(id)}
+            onHover={hoverUnit}
             ariaLabel={`Mapa de riesgo por ${q.unitType === "cell" ? "celda" : "distrito"}, ${periodId ?? ""}`}
           />
         )}
         {risk.loading && <div className="map-loading">Cargando…</div>}
-        {hovered && (
+        {hoverUnitInfo && (
           <div className="map-tip" role="tooltip">
-            <strong>{hovered.unit.unit_type === "cell" ? `Celda ${hovered.unit.unit_id}` : hovered.unit.display_name}</strong>
-            <span className="muted">{hovered.unit.district_name}</span>
-            {layer === "record" ? (
+            <strong>{hoverUnitInfo.unit_type === "cell" ? `Celda ${hoverUnitInfo.unit_id}` : hoverUnitInfo.display_name}</strong>
+            <span className="muted">{hoveredRef?.district_name
+              ? `Distrito en el punto: ${hoveredRef.district_name}`
+              : `${hoverUnitInfo.unit_type === "cell" ? "Distrito principal de la celda: " : ""}${hoverUnitInfo.district_name}`}</span>
+            {hover?.lat != null && <span className="small">{hoveredRef?.street ? `Vía cercana al cursor: ${hoveredRef.street}` : `Coordenadas del cursor: ${hover.lat}, ${hover.lng}`}</span>}
+            {!hovered ? <span>Sin resultado visible</span> : layer === "record" ? (
               <RecordTip r={hovered} />
             ) : layer === "influence" ? (
               influence.has(hovered.unit.unit_id) ? (
@@ -308,7 +353,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             ) : (
               <span>Sin resultado</span>
             )}
-            <span className="muted small">{layer === "influence" ? "Explicación anual 2024" : periodLabel(hovered.period)}</span>
+            <span className="muted small">{layer === "influence" ? "Explicación anual 2024" : periodLabel({ year: q.active.year, day_type: q.active.dayType, time_band: q.active.band })}</span>
           </div>
         )}
         <div className="legend-dock">
@@ -340,7 +385,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
                   ["Límite", "Muestra en qué se apoyó el modelo, no las causas de los atropellos."],
                 ]}
               />
-              <ul className="legend-classes">
+              <ul className="legend-classes legend-classes-wrap">
                 <li><span className="swatch" style={{ background: "#F4F3EF", border: "1px solid var(--line)" }} /> Fuera de las 40 de mayor influencia</li>
                 {INFLUENCE_RAMP.map((c, i) => (
                   <li key={c}><span className="swatch" style={{ background: c }} /> {i * 20} a {(i + 1) * 20} % de la máxima</li>
@@ -351,11 +396,14 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
           {view === "heat" && (
             <section className="legend">
               <strong>Mapa de calor</strong>
-              <p className="legend-sub">{layer === "risk" ? "Índice de riesgo estimado (0 a 100)" : layer === "record" ? "Atropellos registrados por km²" : "Influencia Grad-CAM"}</p>
-              <div style={{ height: 12, borderRadius: 6, background: heatLegend(HEAT_GRADIENT[layer]) }} />
+              <p className="legend-sub">{heatLayer === "risk" ? "Índice de riesgo estimado (0 a 100)" : "Influencia Grad-CAM"}</p>
+              <div style={{ height: 12, borderRadius: 6, background: heatLegend(HEAT_GRADIENT[heatLayer]) }} />
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}><span>Bajo</span><span>Alto</span></div>
-              {layer === "record" && <p className="legend-sub">Escala relativa a la densidad máxima visible: {maxDensity > 0.0001 ? fmtValue(maxDensity, 2) : "0"} eventos/km². La ausencia de color no demuestra ausencia de atropellos.</p>}
               {layer === "influence" && <p className="legend-sub">{influenceStatus} Se muestran hasta las 40 celdas de mayor influencia, respecto a la máxima.</p>}
+              {layer === "risk" && <label className="heat-contour-toggle">
+                <input type="checkbox" checked={heatContours} onChange={(e) => setHeatContours(e.target.checked)} />
+                Contornos del índice (40 y 70)
+              </label>}
               <p className="legend-sub">Superficie interpolada de la malla de 1 km. Consulte la celda para su valor exacto.</p>
             </section>
           )}
@@ -370,10 +418,14 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
       </main>
 
       <ZonePanel
-        result={selected.data?.data[0] ?? null}
+        result={selected.data?.data.find((row) => row.period.period_id === periodId && row.unit.unit_id === q.selectedUnitId) ?? null}
+        mapReference={coordinate ? pinnedRef?.street ?? `${coordinate.lat}, ${coordinate.lng}` : null}
+        mapReferenceIsStreet={!!pinnedRef?.street}
+        mapReferenceIsHeat={view === "heat"}
+        pointDistrict={pinnedRef?.district_name ?? null}
         periodResults={risk.data?.data}
         bands={bands}
-        onClose={() => q.select(null)}
+        onClose={() => { setPin(null); q.select(null); }}
         onCompareZones={() => {
           if (q.selectedUnitId) q.addCompareUnit(q.selectedUnitId);
           goCompare("spatial");
@@ -433,4 +485,23 @@ function RecordTip({ r }: { r: RiskResult }) {
       <dd>{fmtCount(r.observed.pedestrians_deceased)} {r.observed.pedestrians_deceased === 1 ? "fallecido" : "fallecidos"}, {fmtCount(r.observed.pedestrians_injured)} {r.observed.pedestrians_injured === 1 ? "lesionado" : "lesionados"}</dd>
     </dl>
   );
+}
+
+
+function useMapReference(point: { lat: number; lng: number } | null, period: string | null, delay: number) {
+  const [resolved, setResolved] = useState<{ key: string; value: MapReference } | null>(null);
+  const lat = point?.lat;
+  const lng = point?.lng;
+  const key = `${period}|${lat},${lng}`;
+  useEffect(() => {
+    if (lat === undefined || lng === undefined) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(() => {
+      api.mapReference(lat, lng, request.signal).then((value) => {
+        if (!request.signal.aborted) setResolved({ key, value });
+      }).catch(() => { /* Coordinates remain available if the reference lookup fails. */ });
+    }, delay);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [key, delay, lat, lng]);
+  return resolved?.key === key ? resolved.value : null;
 }

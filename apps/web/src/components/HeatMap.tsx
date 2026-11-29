@@ -22,8 +22,10 @@ interface Props {
   gradient: Record<number, string>; // stop (0..1) -> colour
   version: string; // changes when the weights change
   selected: string | null;
-  onSelect: (unitId: string) => void;
-  onHover: (unitId: string | null) => void;
+  showRiskContours?: boolean;
+  point?: { lat: number; lng: number } | null;
+  onSelect: (unitId: string, latlng: L.LatLng) => void;
+  onHover: (unitId: string | null, latlng: L.LatLng | null) => void;
 }
 
 const UPSCALE = 24;
@@ -42,7 +44,7 @@ export function HeatMap(p: Props) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const overlay = useRef<L.ImageOverlay | null>(null);
-  const marker = useRef<L.Rectangle | null>(null);
+  const marker = useRef<L.Path | null>(null);
   const cellBoxes = useMemo(() => boxes(p.cells), [p.cells]);
   const handlers = useRef(p);
   handlers.current = p;
@@ -66,18 +68,22 @@ export function HeatMap(p: Props) {
 
   useEffect(() => {
     if (!host.current) return;
-    const m = createBaseMap(host.current, L.canvas());
+    const m = createBaseMap(host.current, L.svg());
     const mask = addScopeMask(m, p.scope);
     const find = (ll: L.LatLng) =>
       cellBoxes.find((c) => ll.lat >= c.south && ll.lat <= c.north && ll.lng >= c.west && ll.lng <= c.east)?.id ?? null;
-    m.on("mousemove", (e: L.LeafletMouseEvent) => handlers.current.onHover(find(e.latlng)));
-    m.on("mouseout", () => handlers.current.onHover(null));
+    m.on("mousemove", (e: L.LeafletMouseEvent) => handlers.current.onHover(find(e.latlng), e.latlng));
+    m.on("mouseout", () => handlers.current.onHover(null, null));
     m.on("click", (e: L.LeafletMouseEvent) => {
       const id = find(e.latlng);
-      if (id) handlers.current.onSelect(id);
+      if (id) handlers.current.onSelect(id, e.latlng);
     });
     map.current = m;
     return () => {
+      marker.current?.remove();
+      overlay.current?.remove();
+      marker.current = null;
+      overlay.current = null;
       mask.remove();
       m.remove();
       map.current = null;
@@ -98,8 +104,10 @@ export function HeatMap(p: Props) {
     canvas.height = grid.rows * UPSCALE;
     const ctx = canvas.getContext("2d")!;
     const img = ctx.createImageData(canvas.width, canvas.height);
+    const bands = p.showRiskContours ? new Uint8Array(canvas.width) : null;
     for (let y = 0; y < canvas.height; y++) {
       const gy = (y + 0.5) / UPSCALE - 0.5;
+      let previousBand = 0;
       for (let x = 0; x < canvas.width; x++) {
         const w = sampleHeat(field, grid.cols, grid.rows, (x + 0.5) / UPSCALE - 0.5, gy);
         const index = Math.round(w * PALETTE_STEPS) * 4;
@@ -108,6 +116,17 @@ export function HeatMap(p: Props) {
         img.data[pixel + 1] = palette[index + 1];
         img.data[pixel + 2] = palette[index + 2];
         img.data[pixel + 3] = palette[index + 3];
+        if (bands) {
+          const band = w >= 0.7 ? 2 : w >= 0.4 ? 1 : 0;
+          const edge = (x > 0 && previousBand !== band) || (y > 0 && bands[x] !== band);
+          if (edge) {
+            img.data[pixel] = 73;
+            img.data[pixel + 1] = 32;
+            img.data[pixel + 2] = 24;
+            img.data[pixel + 3] = 175;
+          }
+          previousBand = bands[x] = band;
+        }
       }
     }
     ctx.putImageData(img, 0, 0);
@@ -132,17 +151,22 @@ export function HeatMap(p: Props) {
     ctx.fill("evenodd");
     overlay.current?.remove();
     overlay.current = L.imageOverlay(canvas.toDataURL("image/png"), grid.bounds, { opacity: 1, interactive: false }).addTo(m);
-  }, [p.version, p.weight, p.gradient, p.scope, grid]);
+  }, [p.version, p.weight, p.gradient, p.scope, p.showRiskContours, grid]);
 
   useEffect(() => {
     const m = map.current;
     if (!m) return;
     marker.current?.remove();
     const c = cellBoxes.find((b) => b.id === p.selected);
-    if (c) {
+    if (p.point) {
+      marker.current = L.circleMarker([p.point.lat, p.point.lng], {
+        radius: 6, color: "#fff", weight: 2, fillColor: "#263332", fillOpacity: 1, interactive: false,
+      }).addTo(m);
+    } else if (c) {
+      m.fitBounds([[c.south, c.west], [c.north, c.east]], { maxZoom: 13, padding: [40, 40] });
       marker.current = L.rectangle([[c.south, c.west], [c.north, c.east]], { color: "#16181d", weight: 2.4, fill: false }).addTo(m);
     }
-  }, [p.selected, cellBoxes]);
+  }, [p.selected, p.point, cellBoxes]);
 
   return <div ref={host} className="map" role="application" aria-label="Mapa de calor continuo" />;
 }
