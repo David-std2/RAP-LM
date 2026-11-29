@@ -25,7 +25,7 @@ const DENSITY_RAMP = ["#F6DFC4", "#EDB97F", "#D9822B", "#A8561A", "#6B3410"];
 const HOT_RAMP = { 0: "#493BC5", 0.2: "#344BE3", 0.35: "#10C8F0", 0.5: "#17E653", 0.65: "#F5ED21", 0.76: "#FF8C12", 0.88: "#F02010", 1: "#B91008" };
 const INFLUENCE_RAMP = ["#A3DED8", "#65C9C0", "#27A99D", "#087D74", "#064C45"];
 const HEAT_GRADIENT: Record<MapLayer, Record<number, string>> = {
-  risk: HOT_RAMP,
+  risk: { 0: "#f9eee8", 0.2: "#edc5b2", 0.4: "#e39a7c", 0.55: "#d36f53", 0.7: "#af4333", 0.85: "#7c2927", 1: "#4d1717" },
   record: HOT_RAMP,
   influence: { 0: "#E6F6F4", 0.2: INFLUENCE_RAMP[0], 0.4: INFLUENCE_RAMP[1], 0.6: INFLUENCE_RAMP[2], 0.8: INFLUENCE_RAMP[3], 1: INFLUENCE_RAMP[4] },
 };
@@ -65,8 +65,10 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
   const hoverUnit = (id: string | null, loc: LatLng | null) =>
     setHover(id ? (loc ? point(id, loc) : { id }) : null);
   const [search, setSearch] = useState("");
+  const [searchError, setSearchError] = useState("");
   const [layer, setLayer] = useState<MapLayer>("risk");
   const [heat, setHeat] = useState(false);
+  const [heatContours, setHeatContours] = useState(true);
   const view: MapView = heat ? "heat" : q.unitType === "cell" ? "cells" : "districts";
   const changeView = (v: MapView) => {
     setHeat(v === "heat");
@@ -178,18 +180,29 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     [districts],
   );
 
+  const searchKey = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toUpperCase();
+  const searchTerm = searchKey(search);
+  const cellSuggestions = /^F[0-9]/.test(searchTerm)
+    ? units.features.map((f) => f.properties.unit_id).filter((id) => id.startsWith(searchTerm)).slice(0, 20)
+    : [];
+
   function onSearch(e: React.FormEvent) {
     e.preventDefault();
-    const term = search.trim().toUpperCase();
-    if (!term) return;
+    if (!searchTerm) return;
+    const cell = units.features.find((f) => f.properties.unit_id === searchTerm);
+    const matches = districtOptions.filter((d) => searchKey(d.name).includes(searchTerm));
+    const district = matches.find((d) => searchKey(d.name) === searchTerm) ?? (matches.length === 1 ? matches[0] : null);
+    if (!cell && !district) {
+      setSearchError(matches.length > 1 ? "Elige un distrito de la lista." : "No se encontró ese distrito o celda.");
+      return;
+    }
+    setSearchError("");
     setPin(null);
-    const cell = units.features.find((f) => f.properties.unit_id.toUpperCase() === term);
-    const district = districtOptions.find((d) => d.name.toUpperCase().includes(term));
     if (cell) {
       if (q.unitType !== "cell") q.setUnitType("cell");
       q.select(cell.properties.unit_id);
     } else if (district) {
-      if (q.unitType !== "district") q.setUnitType("district");
+      changeView("districts");
       q.select(district.id);
     }
   }
@@ -203,9 +216,16 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
         <form className="search-row" onSubmit={onSearch} role="search">
           <label htmlFor="unit-search" className="field-label">Ir a una zona</label>
           <div className="search-inline">
-            <input id="unit-search" className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Distrito o celda, ej. Miraflores" />
+            <input id="unit-search" className="input" list="unit-search-options" value={search}
+              onChange={(e) => { setSearch(e.target.value); setSearchError(""); }}
+              placeholder="Distrito o código de celda" autoComplete="off" />
+            <datalist id="unit-search-options">
+              {districtOptions.map((d) => <option key={d.id} value={d.name} />)}
+              {cellSuggestions.map((id) => <option key={id} value={id} />)}
+            </datalist>
             <button type="submit" className="btn">Ir</button>
           </div>
+          {searchError && <p role="status" className="muted small">{searchError}</p>}
         </form>
         <h3 className="rail-group">Qué ver</h3>
         <Segmented<MapView>
@@ -217,7 +237,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             { value: "heat", label: "Calor" },
           ]}
           onChange={changeView}
-          hint="Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua; pase el cursor por cualquier punto."
+          hint="Malla: celdas de 1 km con las que trabaja la red. Distritos: valores agregados. Calor: superficie continua. Haz clic para fijar una referencia del lugar y consultar los registros de su celda."
         />
         <OptionList<MapLayer>
           label="Qué mostrar"
@@ -288,6 +308,8 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             gradient={HEAT_GRADIENT[layer]}
             version={`${layer}|${periodId}|${q.selectedUnitId}|${risk.data ? "1" : "0"}|${explanation.data ? "1" : "0"}`}
             selected={q.selectedUnitId}
+            point={coordinate}
+            showRiskContours={layer === "risk" && heatContours}
             onSelect={selectUnit}
             onHover={hoverUnit}
           />
@@ -380,6 +402,10 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}><span>Bajo</span><span>Alto</span></div>
               {layer === "record" && <p className="legend-sub">Escala relativa a la densidad máxima visible: {maxDensity > 0.0001 ? fmtValue(maxDensity, 2) : "0"} eventos/km². La ausencia de color no demuestra ausencia de atropellos.</p>}
               {layer === "influence" && <p className="legend-sub">{influenceStatus} Se muestran hasta las 40 celdas de mayor influencia, respecto a la máxima.</p>}
+              {layer === "risk" && <label className="heat-contour-toggle">
+                <input type="checkbox" checked={heatContours} onChange={(e) => setHeatContours(e.target.checked)} />
+                Contornos del índice (40 y 70)
+              </label>}
               <p className="legend-sub">Superficie interpolada de la malla de 1 km. Consulte la celda para su valor exacto.</p>
             </section>
           )}
@@ -397,6 +423,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
         result={selected.data?.data.find((row) => row.period.period_id === periodId && row.unit.unit_id === q.selectedUnitId) ?? null}
         mapReference={coordinate ? pinnedRef?.street ?? `${coordinate.lat}, ${coordinate.lng}` : null}
         mapReferenceIsStreet={!!pinnedRef?.street}
+        mapReferenceIsHeat={view === "heat"}
         pointDistrict={pinnedRef?.district_name ?? null}
         periodResults={risk.data?.data}
         bands={bands}

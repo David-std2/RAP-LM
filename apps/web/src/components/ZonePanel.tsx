@@ -57,6 +57,7 @@ interface Props {
   result: RiskResult | null;
   mapReference?: string | null;
   mapReferenceIsStreet?: boolean;
+  mapReferenceIsHeat?: boolean;
   pointDistrict?: string | null;
   bands: ClassBand[];
   onClose: () => void;
@@ -67,7 +68,7 @@ interface Props {
   periodResults?: RiskResult[];
 }
 
-export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults, mapReference, mapReferenceIsStreet, pointDistrict }: Props) {
+export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults, mapReference, mapReferenceIsStreet, mapReferenceIsHeat, pointDistrict }: Props) {
   const q = useQuery();
   const unitId = q.selectedUnitId;
   const year = q.active.year;
@@ -124,6 +125,7 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             {pointDistrict && <><dt>Distrito en el punto</dt><dd>{pointDistrict}</dd></>}
           </dl>
         )}
+        {mapReference && mapReferenceIsHeat && <p className="card-note">La referencia corresponde al punto marcado. Los atropellos que se muestran abajo corresponden a su celda.</p>}
       </section>
 
       {result && <RiskCard result={result} bands={bands} />}
@@ -402,7 +404,7 @@ function RecordCard({ result }: { result: RiskResult }) {
       {counts && total !== null ? (
         <>
           <p className="field-label">Subtipos más frecuentes</p>
-          {total > 0 && <p className="muted small">Participación sobre {fmtCount(total)} eventos del corte.</p>}
+          {total > 0 && <p className="muted small">Base del desglose: {fmtCount(total)} {total === 1 ? "atropello asignado" : "atropellos asignados"}.</p>}
           <SubtypeBars counts={counts} total={total} limit={3} legacy={legacy} />
           {rankedCounts(counts).length > 3 && (
             <Disclosure summary="Ver desglose completo"><SubtypeBars counts={counts} total={total} legacy={legacy} /></Disclosure>
@@ -434,18 +436,18 @@ function RecordCard({ result }: { result: RiskResult }) {
           <ul className="case-list">
             {cases.map((row, i) => (
               <li key={offset + i}>
-                <strong>{TYPE_LABEL[row.type] ?? row.type}, {SEVERITY_LABEL[row.severity] ?? row.severity}</strong>
-                <span>{PRECISION[row.precision] ?? "Precisión sin dato"}{row.location_basis === "station_proxy" ? " de la comisaría" : ""}</span>
+                <strong>{TYPE_LABEL[row.type] ?? row.type}, {row.severity === "fatal_incident" ? "Siniestro con fallecido" : SEVERITY_LABEL[row.severity] ?? "Severidad sin clasificar"}</strong>
+                <span className="muted">{PRECISION[row.precision] ?? "Precisión sin dato"}{row.location_basis === "station_proxy" ? " de la comisaría" : ""}</span>
                 {row.streets.length > 0 && <span>{row.streets.join(" con ")}</span>}
-                <span>{FAMILY_LABEL[row.family] ?? row.family}{isCell && `, aporte a la celda: ${fmtValue(row.weight, 3)}`}</span>
+                <span className="muted">{FAMILY_LABEL[row.family] ?? row.family}{isCell && row.weight !== 1 && `, aporte a la celda: ${fmtValue(row.weight, 3)}`}</span>
               </li>
             ))}
           </ul>
-          <div className="case-pages">
+          {(details?.total_cases ?? 0) > PAGE_SIZE && <div className="case-pages">
             <button className="btn" type="button" disabled={offset === 0 || page.loading} onClick={() => setOffset(offset - PAGE_SIZE)}>Anterior</button>
             <span>Página {offset / PAGE_SIZE + 1}</span>
             <button className="btn" type="button" disabled={offset + PAGE_SIZE >= (details?.total_cases ?? 0) || page.loading} onClick={() => setOffset(offset + PAGE_SIZE)}>Siguiente</button>
-          </div>
+          </div>}
         </div>
       )}
     </section>
