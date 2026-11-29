@@ -400,7 +400,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
               <p className="legend-sub">{layer === "risk" ? "Índice de riesgo estimado (0 a 100)" : layer === "record" ? "Atropellos registrados por km²" : "Influencia Grad-CAM"}</p>
               <div style={{ height: 12, borderRadius: 6, background: heatLegend(HEAT_GRADIENT[layer]) }} />
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}><span>Bajo</span><span>Alto</span></div>
-              {layer === "record" && <p className="legend-sub">Escala relativa a la densidad máxima visible: {maxDensity > 0.0001 ? fmtValue(maxDensity, 2) : "0"} eventos/km². La ausencia de color no demuestra ausencia de atropellos.</p>}
+              {layer === "record" && <p className="legend-sub">Escala relativa a la densidad máxima visible: {maxDensity > 0.0001 ? fmtValue(maxDensity, 2) : "0"} eventos/km². Cada mancha representa densidad interpolada entre celdas de 1 km. En cortes con pocos registros, aparecen manchas aisladas. Haz clic para consultar el conteo de la celda. La ausencia de color no demuestra ausencia de atropellos.</p>}
               {layer === "influence" && <p className="legend-sub">{influenceStatus} Se muestran hasta las 40 celdas de mayor influencia, respecto a la máxima.</p>}
               {layer === "risk" && <label className="heat-contour-toggle">
                 <input type="checkbox" checked={heatContours} onChange={(e) => setHeatContours(e.target.checked)} />
