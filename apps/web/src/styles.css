@@ -146,6 +146,8 @@ input[type="range"] { width: 100%; }
 .legend-grid { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .legend ul { list-style: none; margin: 0; padding: 0; }
 .legend-classes li { display: flex; align-items: center; gap: 8px; height: 18px; font-variant-numeric: tabular-nums; }
+.legend-classes-wrap li { height: auto; min-height: 18px; line-height: 1.35; }
+.legend-classes-wrap .swatch { flex-shrink: 0; }
 .legend-levels { display: grid; grid-template-rows: repeat(3, 36px); border-left: 1px solid var(--ink-2); padding-left: 8px !important; }
 .legend-levels li { display: flex; align-items: center; }
 .legend-nodata { margin-top: 8px; display: flex; gap: 8px; align-items: center; }

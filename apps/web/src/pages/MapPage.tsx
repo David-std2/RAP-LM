@@ -385,7 +385,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
                   ["Límite", "Muestra en qué se apoyó el modelo, no las causas de los atropellos."],
                 ]}
               />
-              <ul className="legend-classes">
+              <ul className="legend-classes legend-classes-wrap">
                 <li><span className="swatch" style={{ background: "#F4F3EF", border: "1px solid var(--line)" }} /> Fuera de las 40 de mayor influencia</li>
                 {INFLUENCE_RAMP.map((c, i) => (
                   <li key={c}><span className="swatch" style={{ background: c }} /> {i * 20} a {(i + 1) * 20} % de la máxima</li>
