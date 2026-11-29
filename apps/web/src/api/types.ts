@@ -287,7 +287,7 @@ export interface CorridorProps {
   length_km: number;
   events: number;
   events_per_km: number;
-  rate_adj?: number; // smoothed events per km (client side)
+  rate_adj?: number; // smoothed events per km over the city network
   rank: number;
   cumulative_event_share: number;
   injured: number;
@@ -295,15 +295,44 @@ export interface CorridorProps {
   mean_risk_index: number | null;
   by_family: Record<string, number>;
   by_year: Record<string, number>;
+  by_type?: Counts | null;
+  by_cut?: Record<string, Record<string, Counts>> | null;
   by_subperiod: number[];
   located_via: Record<string, number>;
   by_vehicle?: Record<string, number> | null;
   by_factor?: Record<string, number> | null;
 }
 
+export type Counts = Record<string, number>;
+export type Coverage = Record<string, Record<string, [string, string]>>;
+
+export interface ObservedCases {
+  run_id: string;
+  status: "available" | "unpublished" | "outside_coverage";
+  total_cases: number | null;
+  by_type: Counts | null;
+  cases: {
+    type: string;
+    severity: string;
+    precision: string;
+    location_basis: string;
+    family: string;
+    streets: string[];
+    weight: number;
+  }[];
+}
+
+export interface MapReference {
+  run_id: string;
+  district_name: string | null;
+  street: string | null;
+}
+
 export interface CorridorCollection {
   type: "FeatureCollection";
   run_id: string;
+  coverage?: Coverage | null;
+  located_years?: string[] | null;
   features: { type: "Feature"; id: string; properties: CorridorProps; geometry: GeoJSON.MultiLineString }[];
 }
 

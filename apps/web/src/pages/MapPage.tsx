@@ -3,10 +3,11 @@
 // subset are drawn faded, units without result are hatched (HU-21). The area
 // outside the 43 districts is dimmed so the scope is unambiguous (RG-01).
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { LatLng } from "leaflet";
 
 import { api } from "../api/client";
-import type { Legend as LegendDto, RiskLevel, RiskResult, UnitCollection } from "../api/types";
+import type { Legend as LegendDto, MapReference, RiskLevel, RiskResult, UnitCollection } from "../api/types";
 import { useApi } from "../api/useApi";
 import { Disclosure, FilterChips, Notice, OptionList, PeriodPicker, SearchSelect, Segmented } from "../components/Controls";
 import { HeatMap } from "../components/HeatMap";
@@ -51,7 +52,18 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
   const q = useQuery();
   const bands = useMemo(() => classBands(legend), [legend]);
   const periodId = q.periodId(q.active);
-  const [hover, setHover] = useState<string | null>(null);
+  const [hover, setHover] = useState<{ id: string; lat?: number; lng?: number } | null>(null);
+  const [pin, setPin] = useState<{ id: string; lat: number; lng: number } | null>(null);
+  const coordinate = pin?.id === q.selectedUnitId ? pin : null;
+  const cursor = hover?.lat !== undefined && hover.lng !== undefined ? { lat: hover.lat, lng: hover.lng } : null;
+  const selection = useMemo(() => q.selectedUnitId ? [q.selectedUnitId] : [], [q.selectedUnitId]);
+  const samePoint = !!coordinate && cursor?.lat === coordinate.lat && cursor?.lng === coordinate.lng;
+  const pinnedRef = useMapReference(coordinate, periodId, 0);
+  const hoverReference = useMapReference(samePoint ? null : cursor, periodId, 400);
+  const hoveredRef = samePoint ? pinnedRef : hoverReference;
+  const point = (id: string, loc: LatLng) => ({ id, lat: +loc.lat.toFixed(5), lng: +loc.lng.toFixed(5) });
+  const hoverUnit = (id: string | null, loc: LatLng | null) =>
+    setHover(id ? (loc ? point(id, loc) : { id }) : null);
   const [search, setSearch] = useState("");
   const [layer, setLayer] = useState<MapLayer>("risk");
   const [heat, setHeat] = useState(false);
@@ -128,12 +140,18 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
   );
   // With the Grad-CAM layer the grid is drawn in the district view too: a click
   // on a cell then selects its district, which keeps the district explanation.
+  const geometryById = useMemo(() => new Map([...units.features, ...districts.features]
+    .map(({ properties }) => [properties.unit_id, properties])), [units, districts]);
   const cellDistrict = useMemo(
     () => new Map(units.features.map((f) => [f.properties.unit_id, f.properties.district_id])),
     [units],
   );
   const selectUnit = useCallback(
-    (id: string) => q.select(q.unitType === "district" && layer === "influence" ? (cellDistrict.get(id) ?? id) : id),
+    (id: string, loc?: LatLng) => {
+      const selection = q.unitType === "district" && layer === "influence" ? (cellDistrict.get(id) ?? id) : id;
+      setPin(loc ? point(selection, loc) : null);
+      q.select(selection);
+    },
     [q, layer, cellDistrict],
   );
   const colorize = useCallback(
@@ -152,7 +170,9 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     [layer, results, densityCuts, influence],
   );
   const counts = risk.data?.counts;
-  const hovered = hover ? results.get(hover) : undefined;
+  const hoverResult = hover ? results.get(hover.id) : undefined;
+  const hovered = hoverResult?.period.period_id === periodId ? hoverResult : undefined;
+  const hoverUnitInfo = hover ? geometryById.get(hover.id) : undefined;
   const districtOptions = useMemo(
     () => districts.features.map((f) => ({ id: f.properties.unit_id, name: f.properties.display_name })).sort((a, b) => a.name.localeCompare(b.name, "es")),
     [districts],
@@ -162,6 +182,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
     e.preventDefault();
     const term = search.trim().toUpperCase();
     if (!term) return;
+    setPin(null);
     const cell = units.features.find((f) => f.properties.unit_id.toUpperCase() === term);
     const district = districtOptions.find((d) => d.name.toUpperCase().includes(term));
     if (cell) {
@@ -267,8 +288,8 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             gradient={HEAT_GRADIENT[layer]}
             version={`${layer}|${periodId}|${q.selectedUnitId}|${risk.data ? "1" : "0"}|${explanation.data ? "1" : "0"}`}
             selected={q.selectedUnitId}
-            onSelect={(id) => q.select(id)}
-            onHover={setHover}
+            onSelect={selectUnit}
+            onHover={hoverUnit}
           />
         ) : (
           <RiskMap
@@ -280,19 +301,22 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             bands={bands}
             visible={filtersOn && layer === "risk" ? visible : null}
             colorize={layer === "risk" ? undefined : colorize}
-            selected={q.selectedUnitId ? [q.selectedUnitId] : []}
+            selected={selection}
             focus={q.selectedUnitId}
             onSelect={selectUnit}
-            onHover={(id) => setHover(id)}
+            onHover={hoverUnit}
             ariaLabel={`Mapa de riesgo por ${q.unitType === "cell" ? "celda" : "distrito"}, ${periodId ?? ""}`}
           />
         )}
         {risk.loading && <div className="map-loading">Cargando…</div>}
-        {hovered && (
+        {hoverUnitInfo && (
           <div className="map-tip" role="tooltip">
-            <strong>{hovered.unit.unit_type === "cell" ? `Celda ${hovered.unit.unit_id}` : hovered.unit.display_name}</strong>
-            <span className="muted">{hovered.unit.district_name}</span>
-            {layer === "record" ? (
+            <strong>{hoverUnitInfo.unit_type === "cell" ? `Celda ${hoverUnitInfo.unit_id}` : hoverUnitInfo.display_name}</strong>
+            <span className="muted">{hoveredRef?.district_name
+              ? `Distrito en el punto: ${hoveredRef.district_name}`
+              : `${hoverUnitInfo.unit_type === "cell" ? "Distrito principal de la celda: " : ""}${hoverUnitInfo.district_name}`}</span>
+            {hover?.lat != null && <span className="small">Referencia del mapa: {hoveredRef?.street ?? `${hover.lat}, ${hover.lng}`}</span>}
+            {!hovered ? <span>Sin resultado visible</span> : layer === "record" ? (
               <RecordTip r={hovered} />
             ) : layer === "influence" ? (
               influence.has(hovered.unit.unit_id) ? (
@@ -308,7 +332,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             ) : (
               <span>Sin resultado</span>
             )}
-            <span className="muted small">{layer === "influence" ? "Explicación anual 2024" : periodLabel(hovered.period)}</span>
+            <span className="muted small">{layer === "influence" ? "Explicación anual 2024" : periodLabel({ year: q.active.year, day_type: q.active.dayType, time_band: q.active.band })}</span>
           </div>
         )}
         <div className="legend-dock">
@@ -370,10 +394,12 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
       </main>
 
       <ZonePanel
-        result={selected.data?.data[0] ?? null}
+        result={selected.data?.data.find((row) => row.period.period_id === periodId && row.unit.unit_id === q.selectedUnitId) ?? null}
+        mapReference={coordinate ? pinnedRef?.street ?? `${coordinate.lat}, ${coordinate.lng}` : null}
+        pointDistrict={pinnedRef?.district_name ?? null}
         periodResults={risk.data?.data}
         bands={bands}
-        onClose={() => q.select(null)}
+        onClose={() => { setPin(null); q.select(null); }}
         onCompareZones={() => {
           if (q.selectedUnitId) q.addCompareUnit(q.selectedUnitId);
           goCompare("spatial");
@@ -433,4 +459,23 @@ function RecordTip({ r }: { r: RiskResult }) {
       <dd>{fmtCount(r.observed.pedestrians_deceased)} {r.observed.pedestrians_deceased === 1 ? "fallecido" : "fallecidos"}, {fmtCount(r.observed.pedestrians_injured)} {r.observed.pedestrians_injured === 1 ? "lesionado" : "lesionados"}</dd>
     </dl>
   );
+}
+
+
+function useMapReference(point: { lat: number; lng: number } | null, period: string | null, delay: number) {
+  const [resolved, setResolved] = useState<{ key: string; value: MapReference } | null>(null);
+  const lat = point?.lat;
+  const lng = point?.lng;
+  const key = `${period}|${lat},${lng}`;
+  useEffect(() => {
+    if (lat === undefined || lng === undefined) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(() => {
+      api.mapReference(lat, lng, request.signal).then((value) => {
+        if (!request.signal.aborted) setResolved({ key, value });
+      }).catch(() => { /* Coordinates remain available if the reference lookup fails. */ });
+    }, delay);
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [key, delay, lat, lng]);
+  return resolved?.key === key ? resolved.value : null;
 }

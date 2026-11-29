@@ -22,8 +22,8 @@ interface Props {
   gradient: Record<number, string>; // stop (0..1) -> colour
   version: string; // changes when the weights change
   selected: string | null;
-  onSelect: (unitId: string) => void;
-  onHover: (unitId: string | null) => void;
+  onSelect: (unitId: string, latlng: L.LatLng) => void;
+  onHover: (unitId: string | null, latlng: L.LatLng | null) => void;
 }
 
 const UPSCALE = 24;
@@ -70,11 +70,11 @@ export function HeatMap(p: Props) {
     const mask = addScopeMask(m, p.scope);
     const find = (ll: L.LatLng) =>
       cellBoxes.find((c) => ll.lat >= c.south && ll.lat <= c.north && ll.lng >= c.west && ll.lng <= c.east)?.id ?? null;
-    m.on("mousemove", (e: L.LeafletMouseEvent) => handlers.current.onHover(find(e.latlng)));
-    m.on("mouseout", () => handlers.current.onHover(null));
+    m.on("mousemove", (e: L.LeafletMouseEvent) => handlers.current.onHover(find(e.latlng), e.latlng));
+    m.on("mouseout", () => handlers.current.onHover(null, null));
     m.on("click", (e: L.LeafletMouseEvent) => {
       const id = find(e.latlng);
-      if (id) handlers.current.onSelect(id);
+      if (id) handlers.current.onSelect(id, e.latlng);
     });
     map.current = m;
     return () => {

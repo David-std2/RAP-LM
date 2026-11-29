@@ -8,6 +8,8 @@ import type {
   CorridorCollection,
   Explanation,
   ModelCardDto,
+  MapReference,
+  ObservedCases,
   PeriodList,
   Provenance,
   RiskLevel,
@@ -119,12 +121,28 @@ export const api = {
       signal,
     ),
 
-  corridors: (args: { districtIds?: string[]; limit?: number; minEvents?: number }, signal?: AbortSignal) =>
+  corridors: (args: {
+    districtIds?: string[];
+    limit?: number;
+    minEvents?: number;
+    minLengthKm?: number;
+    ranking?: "events" | "adjusted";
+    corridorId?: string;
+  }, signal?: AbortSignal) =>
     get<CorridorCollection>(
       "/corridors",
-      { district_ids: args.districtIds, limit: args.limit, min_events: args.minEvents },
+      {
+        district_ids: args.districtIds, limit: args.limit, min_events: args.minEvents,
+        min_length_km: args.minLengthKm, ranking: args.ranking, corridor_id: args.corridorId,
+      },
       signal,
     ),
+
+  observedCases: (unitType: UnitType, unitId: string, periodId: string, limit: number, offset: number, signal?: AbortSignal) =>
+    get<ObservedCases>("/observed-cases", { unit_type: unitType, unit_id: unitId, period_id: periodId, limit, offset }, signal),
+
+  mapReference: (lat: number, lng: number, signal?: AbortSignal) =>
+    get<MapReference>("/map-reference", { lat, lng }, signal),
 
   explanation: (unitType: UnitType, unitId: string, signal?: AbortSignal) =>
     get<Explanation>("/explanations", { unit_type: unitType, unit_id: unitId }, signal),
