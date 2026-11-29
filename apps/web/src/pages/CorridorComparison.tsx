@@ -77,12 +77,12 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
         {mode === "year" && <YearPicker label="Año B" years={years} year={yearB} onChange={setYearB} />}
         <label className="field-label" htmlFor="corridor-slot">Tipo de día y franja</label>
         <select className="select" id="corridor-slot" disabled={!joint} value={joint ? slot : ALL} onChange={(e) => setSlot(e.target.value)}>
-          <option value={ALL}>Todos los días y franjas</option>
+          <option value={ALL}>Año completo</option>
           {Object.entries(DAY_LABEL).flatMap(([key, label]) => BANDS.map((hours, i) => (
             <option key={`${key}|${i}`} value={`${key}|${i}`}>{label} · {hours}</option>
           )))}
         </select>
-        {featureA && featureB && !joint && <p className="muted small">Esta publicación permite consultar totales anuales. El cruce de año, día, franja y subtipo requiere el agregado conjunto.</p>}
+        {featureA && featureB && !joint && <p className="muted small">Solo hay totales anuales disponibles para estas vías.</p>}
       </aside>
       <main className="comparison-scroll">
         <section className="comparison-summary">
@@ -113,7 +113,7 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
         </section>
         {map && <div className="map-area comparison-map"><CorridorMap data={map} scope={districts} colors={colors} /></div>}
         {comparable && (
-          <ComparisonBars title="Eventos asignados por km"
+          <ComparisonBars title="Eventos asignados por km (sin ajuste)"
             rows={samples.map((s) => ({ label: mode === "street" ? s.name : s.label, value: s.count === null ? null : s.count / s.km }))}
             max={Math.max(...samples.map((s) => (s.count ?? 0) / s.km))}
             format={(v) => fmtValue(v, 3)} />
@@ -143,7 +143,7 @@ export function CorridorComparison({ districts, initial, meta, modes }: { distri
             <div className="comparison-table-wrap">
               <table className="data-table">
                 <caption>Valores por tramo y corte</caption>
-                <thead><tr><th>Vía</th><th>Corte</th><th>Longitud (km)</th><th>Eventos asignados</th><th>Eventos / km</th></tr></thead>
+                <thead><tr><th>Vía</th><th>Corte</th><th>Longitud (km)</th><th>Eventos asignados</th><th>Eventos / km (sin ajuste)</th></tr></thead>
                 <tbody>{samples.map((r, i) => (
                   <tr key={i}>
                     <th scope="row">{LETTERS[i]} · {r.name}</th><td>{r.label}</td><td>{fmtValue(r.km, 3)}</td>

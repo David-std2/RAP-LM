@@ -56,6 +56,7 @@ export const VARIABLE_LABEL: Record<string, string> = {
 interface Props {
   result: RiskResult | null;
   mapReference?: string | null;
+  mapReferenceIsStreet?: boolean;
   pointDistrict?: string | null;
   bands: ClassBand[];
   onClose: () => void;
@@ -66,7 +67,7 @@ interface Props {
   periodResults?: RiskResult[];
 }
 
-export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults, mapReference, pointDistrict }: Props) {
+export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePeriods, onOpenCorridors, periodResults, mapReference, mapReferenceIsStreet, pointDistrict }: Props) {
   const q = useQuery();
   const unitId = q.selectedUnitId;
   const year = q.active.year;
@@ -119,7 +120,7 @@ export function ZonePanel({ result, bands, onClose, onCompareZones, onComparePer
             <dt>Periodo</dt><dd>{periodLabel(result.period)}</dd>
             <dt>Partición</dt><dd>{PARTITION_LABEL[result.period.partition] ?? result.period.partition}</dd>
             <dt>Fuente</dt><dd>{sourceDescription(result.period)}</dd>
-            {mapReference && <><dt>Referencia del mapa</dt><dd>{mapReference}</dd></>}
+            {mapReference && <><dt>{mapReferenceIsStreet ? "Vía cercana al punto seleccionado" : "Coordenadas del punto seleccionado"}</dt><dd>{mapReference}</dd></>}
             {pointDistrict && <><dt>Distrito en el punto</dt><dd>{pointDistrict}</dd></>}
           </dl>
         )}

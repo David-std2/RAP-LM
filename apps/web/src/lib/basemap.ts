@@ -10,7 +10,7 @@ export const LIMA_BOUNDS = L.latLngBounds([-12.52, -77.2], [-11.57, -76.62]);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
 const ATTRIBUTION = "Mapa base &copy; Esri, HERE, Garmin, &copy; colaboradores de OpenStreetMap";
 
-export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
+export function createBaseMap(host: HTMLElement, renderer: L.Renderer, { showLabels = true } = {}): L.Map {
   const m = L.map(host, { renderer, zoomSnap: 0.25, minZoom: 9, maxZoom: 17, maxBounds: LIMA_BOUNDS.pad(0.5) });
   L.tileLayer(`${ESRI}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
     attribution: ATTRIBUTION,
@@ -21,7 +21,7 @@ export function createBaseMap(host: HTMLElement, renderer: L.Renderer): L.Map {
   const labels = m.createPane("labels");
   labels.style.zIndex = "650";
   labels.style.pointerEvents = "none";
-  L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
+  if (showLabels) L.tileLayer(`${ESRI}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
     maxNativeZoom: 16,
     maxZoom: 18,
     pane: "labels",

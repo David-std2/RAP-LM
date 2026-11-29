@@ -315,7 +315,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
             <span className="muted">{hoveredRef?.district_name
               ? `Distrito en el punto: ${hoveredRef.district_name}`
               : `${hoverUnitInfo.unit_type === "cell" ? "Distrito principal de la celda: " : ""}${hoverUnitInfo.district_name}`}</span>
-            {hover?.lat != null && <span className="small">Referencia del mapa: {hoveredRef?.street ?? `${hover.lat}, ${hover.lng}`}</span>}
+            {hover?.lat != null && <span className="small">{hoveredRef?.street ? `Vía cercana al cursor: ${hoveredRef.street}` : `Coordenadas del cursor: ${hover.lat}, ${hover.lng}`}</span>}
             {!hovered ? <span>Sin resultado visible</span> : layer === "record" ? (
               <RecordTip r={hovered} />
             ) : layer === "influence" ? (
@@ -396,6 +396,7 @@ export function MapPage({ units, districts, legend, goCompare, goCorridors }: Pr
       <ZonePanel
         result={selected.data?.data.find((row) => row.period.period_id === periodId && row.unit.unit_id === q.selectedUnitId) ?? null}
         mapReference={coordinate ? pinnedRef?.street ?? `${coordinate.lat}, ${coordinate.lng}` : null}
+        mapReferenceIsStreet={!!pinnedRef?.street}
         pointDistrict={pinnedRef?.district_name ?? null}
         periodResults={risk.data?.data}
         bands={bands}

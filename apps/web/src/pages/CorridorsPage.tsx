@@ -158,7 +158,7 @@ export function CorridorsPage({ districts, meta, bands, district, onDistrict, on
                   <th scope="col">Calle</th>
                   <th scope="col" className="num" title="Atropellos asignados al tramo">Asign.</th>
                   <th scope="col" className="num">km</th>
-                  <th scope="col" className="num" title="Atropellos por km, tasa ajustada">Tasa ajustada / km</th>
+                  <th scope="col" className="num" title="Atropellos por km, tasa ajustada">Por km (ajustado)</th>
                 </tr>
               </thead>
               <tbody>
@@ -305,6 +305,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
   data: CorridorCollection | null; scope: UnitCollection; selected?: string | null;
   onSelect?: (id: string) => void; colors?: ReadonlyMap<string, string>;
 }) {
+  const isComparison = colors !== undefined;
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.GeoJSON | null>(null);
@@ -313,7 +314,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
 
   useEffect(() => {
     if (!host.current) return;
-    const m = createBaseMap(host.current, L.svg({ padding: 0.3 }));
+    const m = createBaseMap(host.current, L.svg({ padding: 0.3 }), { showLabels: !isComparison });
     const mask = addScopeMask(m, scope);
     map.current = m;
     return () => {
@@ -323,7 +324,7 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
       m.remove();
       map.current = null;
     };
-  }, [scope]);
+  }, [scope, isComparison]);
 
   useEffect(() => {
     const m = map.current;
@@ -362,5 +363,5 @@ export function CorridorMap({ data, scope, selected, onSelect, colors }: {
     }
   }, [data, selected, colors]);
 
-  return <div ref={host} className="map" role="application" aria-label="Mapa de vías críticas" />;
+  return <div ref={host} className="map" role="application" aria-label={isComparison ? "Mapa de vías comparadas" : "Mapa de vías críticas"} />;
 }
