@@ -44,7 +44,7 @@ export default function App() {
     );
   }
   if (!periods.data || !cells.data || !districts.data) {
-    return <Booting />;
+    return <Booting ready={[!!periods.data, !!cells.data, !!districts.data]} />;
   }
   return (
     <QueryProvider periods={periods.data.data}>
@@ -53,17 +53,32 @@ export default function App() {
   );
 }
 
-function Booting() {
+function Booting({ ready }: { ready: boolean[] }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const id = window.setTimeout(() => setSlow(true), 6000);
     return () => window.clearTimeout(id);
   }, []);
   return (
-    <div className="boot" role="status">
-      <section className="boot-card">
-        <h1>Cargando RAP-LM</h1>
-        <p>{slow ? "El servidor se está activando. Puede tardar hasta un minuto la primera vez." : "Cargando periodos, malla y distritos."}</p>
+    <div className="boot boot-loading">
+      <section className="boot-card boot-startup" aria-labelledby="boot-title">
+        <div className="boot-brand">
+          <span className="brand-mark" aria-hidden="true" />
+          <div><strong>RAP-LM</strong><small>Lima Metropolitana</small></div>
+        </div>
+        <h1 id="boot-title">Preparando el mapa</h1>
+        <p role="status">{slow
+          ? "El servidor de datos se está activando. El primer acceso puede tardar hasta un minuto."
+          : "Consultando los datos para abrir el mapa de riesgo."}</p>
+        <div className="boot-track" aria-hidden="true"><span /></div>
+        <ul className="boot-steps" aria-label="Recursos del mapa">
+          {["Periodos", "Malla de 1 km", "Distritos"].map((label, i) => (
+            <li key={label} data-ready={ready[i]}>
+              <span className="boot-dot" aria-hidden="true" />
+              <span>{label}<small>{ready[i] ? "Disponible" : "En carga"}</small></span>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );
